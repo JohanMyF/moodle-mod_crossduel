@@ -14,7 +14,7 @@
 /* along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * [Short description of what this file does]
+ * CrossDuel activity and preview styles.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>
@@ -44,7 +44,7 @@
 }
 
 .crossduel-preview-grid td.crossduel-filled {
-    background: #ffffff;
+    background: #fff;
     color: #111827;
 }
 
@@ -56,7 +56,7 @@
 .crossduel-preview-card {
     border: 1px solid #e5e7eb;
     border-radius: 12px;
-    background: #ffffff;
+    background: #fff;
     padding: 1rem;
     margin-bottom: 1rem;
 }
@@ -115,7 +115,7 @@ Styles for mod-form page
 .crossduel-multiplayer-card {
     border: 1px solid #e5e7eb;
     border-radius: 14px;
-    background: #ffffff;
+    background: #fff;
     padding: 1rem;
     margin-bottom: 1rem;
 }
@@ -165,7 +165,7 @@ Styles for mod-form page
     color: #111827;
 }
 .crossduel-grid td.crossduel-hidden {
-    background: #ffffff;
+    background: #fff;
     color: #111827;
 }
 .crossduel-grid td.crossduel-empty {
@@ -275,6 +275,7 @@ Styles for mod-form page
     color: #667085;
     font-size: 0.92rem;
 }
+
 @media (max-width: 900px) {
     .crossduel-layout,
     .crossduel-partner-row,

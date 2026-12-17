@@ -43,14 +43,18 @@ require_once($CFG->dirroot . '/mod/crossduel/lib.php');
  */
 #[\PHPUnit\Framework\Attributes\CoversNothing]
 final class baseline_test extends \advanced_testcase {
-    /** Invalid lines must not alter the order of playable words. */
+    /**
+     * Invalid lines must not alter the order of playable words.
+     */
     public function test_authoring(): void {
         $words = crossduel_parse_wordlist(" Cat |Pet\r\n\nBad\n|Missing\nA|B|C\nCar|Vehicle");
         $this->assertSame(['CAT', 'CAR'], array_column($words, 'normalizedword'));
         $this->assertSame([1, 2], array_column($words, 'sortorder'));
     }
 
-    /** Answer checking should tolerate case and whitespace. */
+    /**
+     * Answer checking should tolerate case and whitespace.
+     */
     public function test_answers(): void {
         $row = (object)['normalizedword' => 'CAT', 'wordid' => 7];
         $this->assertTrue(answer_manager::is_correct(' cat ', $row));
@@ -80,7 +84,8 @@ final class baseline_test extends \advanced_testcase {
             'grade' => 80,
             'wordlist' => "Cat|Pet\nCar|Vehicle",
         ];
-        $id = crossduel_add_instance($activity, null);
+        $module = $generator->create_module('crossduel', $activity);
+        $id = (int)$module->id;
         $words = $DB->get_records('crossduel_word', ['crossduelid' => $id], 'sortorder');
         foreach ($words as $word) {
             $DB->insert_record('crossduel_layoutslot', (object)[
@@ -99,7 +104,9 @@ final class baseline_test extends \advanced_testcase {
         return [$DB->get_record('crossduel', ['id' => $id], '*', MUST_EXIST), $a, $b, $rows];
     }
 
-    /** A second submission must not earn duplicate solo credit. */
+    /**
+     * A second submission must not earn duplicate solo credit.
+     */
     public function test_solo(): void {
         [$activity, $a, $b, $rows] = $this->puzzle();
         $attempt = attempt_manager::get_or_create_attempt($activity->id, $a);
@@ -160,19 +167,25 @@ final class baseline_test extends \advanced_testcase {
         return [$activity, $a, $b, $rows];
     }
 
-    /** A shared finish awards both learners full credit. */
+    /**
+     * A shared finish awards both learners full credit.
+     */
     public function test_pair_completion(): void {
         $this->finish();
     }
 
-    /** Rebuilding one learner's grade should retain the shared award. */
+    /**
+     * Rebuilding one learner's grade should retain the shared award.
+     */
     public function test_individual_regrade(): void {
-        [$activity, $a, $b] = $this->finish();
+        [$activity, , $b] = $this->finish();
         crossduel_update_grades($activity, $b);
         $this->assertEquals(80, $this->credit($activity, $b), 'Player B after individual recalculation');
     }
 
-    /** Partial solo progress must not erase a completed shared award. */
+    /**
+     * Partial solo progress must not erase a completed shared award.
+     */
     public function test_bulk_regrade(): void {
         [$activity, $a, $b, $rows] = $this->finish();
         $attempt = attempt_manager::get_or_create_attempt($activity->id, $a);
@@ -180,5 +193,35 @@ final class baseline_test extends \advanced_testcase {
         crossduel_update_grades($activity);
         $this->assertEquals(80, $this->credit($activity, $a), 'Player A after bulk recalculation');
         $this->assertEquals(80, $this->credit($activity, $b));
+    }
+
+    /**
+     * Clear raw grades in the test database to expose missing multiplayer-only records.
+     */
+    public function test_rebuild_without_solo_attempts(): void {
+        global $DB;
+        [$activity, $a, $b] = $this->finish();
+        $itemid = $DB->get_field('grade_items', 'id', [
+            'itemtype' => 'mod',
+            'itemmodule' => 'crossduel',
+            'iteminstance' => $activity->id,
+        ], MUST_EXIST);
+        $DB->set_field('grade_grades', 'rawgrade', 0, ['itemid' => $itemid]);
+        crossduel_update_grades($activity);
+        $this->assertEquals(80, $this->credit($activity, $a));
+        $this->assertEquals(80, $this->credit($activity, $b));
+    }
+
+    /**
+     * Invited and active games confer no credit.
+     */
+    public function test_unfinished_game(): void {
+        global $DB;
+        [$activity, $a, $b] = $this->puzzle();
+        multiplayer_manager::create_invitation($activity, $a, $b);
+        $this->assertEquals(0, crossduel_get_user_grade_record($activity, $a)->rawgrade);
+        $game = $DB->get_record('crossduel_game', ['crossduelid' => $activity->id], '*', MUST_EXIST);
+        multiplayer_manager::accept_invitation($game);
+        $this->assertEquals(0, crossduel_get_user_grade_record($activity, $b)->rawgrade);
     }
 }

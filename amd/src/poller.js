@@ -21,9 +21,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
-
-ddefine(['jquery', 'core/ajax'], function($, Ajax) {
+define(['core/ajax', 'core/log'], function(Ajax, Log) {
 
     return {
         init: function(cmid, initialState) {
@@ -34,6 +32,12 @@ ddefine(['jquery', 'core/ajax'], function($, Ajax) {
             let lastMoveTime = initialState && initialState.lastmovetime ? initialState.lastmovetime : 0;
             let polling = false;
 
+            /**
+             * Check for a newer game state.
+             *
+             * @param {Object} response Latest state.
+             * @returns {boolean} Whether to refresh.
+             */
             function hasChanged(response) {
                 if (!response.hasgame) {
                     return false;
@@ -45,6 +49,9 @@ ddefine(['jquery', 'core/ajax'], function($, Ajax) {
                     response.lastmovetime > lastMoveTime;
             }
 
+            /**
+             * Request the latest game state.
+             */
             function poll() {
                 if (polling) {
                     return;
@@ -54,7 +61,7 @@ ddefine(['jquery', 'core/ajax'], function($, Ajax) {
 
                 Ajax.call([{
                     methodname: 'mod_crossduel_get_game_state',
-                    args: { cmid: cmid }
+                    args: {cmid: cmid}
                 }])[0]
                 .done(function(response) {
                     if (hasChanged(response)) {
@@ -62,7 +69,7 @@ ddefine(['jquery', 'core/ajax'], function($, Ajax) {
                     }
                 })
                 .fail(function(error) {
-                    console.error('CrossDuel polling error', error);
+                    Log.error('CrossDuel polling error', error);
                 })
                 .always(function() {
                     polling = false;
