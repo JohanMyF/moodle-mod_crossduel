@@ -1,50 +1,170 @@
-name: Moodle plugin CI
+name: CrossDuel baseline
 
 on:
   push:
-  pull_request:
+    branches: [qa-0.3, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  moodle-plugin-ci:
-    runs-on: ubuntu-latest
+  test:
+    name: Moodle 5.2 - PHP 8.3 - MariaDB
+    runs-on: ubuntu-24.04
 
-    strategy:
-      matrix:
-        moodle-branch: ['MOODLE_500_STABLE']
-        php-version: ['8.2']
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MYSQL_CHARACTER_SET_SERVER: utf8mb4
+          MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
 
     steps:
-      - name: Checkout plugin
-        uses: actions/checkout@v4
+      - name: Check out repository code
+        uses: actions/checkout@v6
+        with:
+          path: plugin
+          persist-credentials: false
 
-      - name: Set up PHP
+      - name: Set up PHP 8.3
         uses: shivammathur/setup-php@v2
         with:
-          php-version: ${{ matrix.php-version }}
-          extensions: curl, dom, gd, intl, json, mbstring, mysqli, soap, xml, xmlrpc, zip
+          php-version: '8.3'
+          extensions: curl, dom, gd, iconv, intl, json, mbstring, pdo, pdo_mysql, mysqli, simplexml, soap, sodium, xml, xmlreader, xmlwriter, zip, exif
+          ini-values: max_input_vars=5000, opcache.enable_cli=1, opcache.jit=disable
           coverage: none
 
-      - name: Install Moodle Plugin CI
+      - name: Initialise Moodle Plugin CI
         run: |
-          composer create-project moodlehq/moodle-plugin-ci ci ^4 --no-interaction
+          composer create-project -n --no-dev --prefer-dist moodlehq/moodle-plugin-ci ci ^4
+          echo "$(cd ci/bin && pwd)" >> "$GITHUB_PATH"
+          echo "$(cd ci/vendor/bin && pwd)" >> "$GITHUB_PATH"
+          sudo locale-gen en_AU.UTF-8
+          echo "NVM_DIR=$HOME/.nvm" >> "$GITHUB_ENV"
 
-      - name: Install Moodle
-        run: >
-          ./ci/bin/moodle-plugin-ci install
-          --moodle=${{ matrix.moodle-branch }}
-          --plugin=${{ github.workspace }}
-      - name: Run code checker
-        run: |
-          ./ci/bin/moodle-plugin-ci phpcs
+      - name: Install Moodle 5.2 and plugin
+        id: install
+        run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1
+        env:
+          DB: mariadb
+          MOODLE_BRANCH: MOODLE_502_STABLE
 
-      - name: Run PHP lint
-        run: |
-          ./ci/bin/moodle-plugin-ci phplint
+      - name: 1. PHP Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci phplint
 
-      - name: Run mustache lint
-        run: |
-          ./ci/bin/moodle-plugin-ci mustache
+      - name: 2. PHP Mess Detector (Advisory)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        continue-on-error: true
+        run: moodle-plugin-ci phpmd
 
-      - name: Run PHPUnit
+      - name: 3. Moodle Code Checker
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci phpcs --max-warnings 0
+
+      - name: 4. Moodle PHPDoc Checker
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci phpdoc --max-warnings 0
+
+      - name: 5. Validate Plugin
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci validate
+
+      - name: 6. Check Upgrade Savepoints
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci savepoints
+
+      - name: 7. Mustache Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci mustache
+
+      - name: 8. Grunt - JavaScript and CSS
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci grunt --max-lint-warnings 0
+        
+      - name: 9. Rebuild and collect JavaScript files
+        id: collect
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
-          ./ci/bin/moodle-plugin-ci phpunit
+          set -e
+
+          echo "Preparing Moodle JavaScript build environment"
+
+          cd "$GITHUB_WORKSPACE/moodle"
+
+          if [ -f "$HOME/.nvm/nvm.sh" ]; then
+            source "$HOME/.nvm/nvm.sh"
+            nvm use
+          fi
+
+          echo "Node version:"
+          node --version
+
+          echo "Rebuilding CrossDuel JavaScript"
+
+          ./node_modules/.bin/grunt amd --root=public/mod/crossduel
+
+          echo "Collecting newly generated files"
+
+          BUILDDIR="$GITHUB_WORKSPACE/moodle/public/mod/crossduel/amd/build"
+          EXPORTDIR="$GITHUB_WORKSPACE/export/amd/build"
+
+          mkdir -p "$EXPORTDIR"
+
+          cp "$BUILDDIR"/*.min.js "$EXPORTDIR/"
+          cp "$BUILDDIR"/*.min.js.map "$EXPORTDIR/"
+
+          echo "Files ready for download:"
+          ls -lh "$EXPORTDIR"
+
+          for SRC in "$GITHUB_WORKSPACE"/plugin/amd/src/*.js
+          do
+            NAME=$(basename "$SRC" .js)
+            test -s "$EXPORTDIR/$NAME.min.js"
+            test -s "$EXPORTDIR/$NAME.min.js.map"
+          done
+
+          echo "All JavaScript files and source maps collected."
+
+      - name: 10. Save JavaScript files for download
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: CrossDuel-Generated-JavaScript
+          path: export/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 11. PHPUnit functional testing
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci phpunit --fail-on-warning
+
+      - name: 12. Record baseline evidence
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          echo "$GITHUB_SHA" > evidence/revision.txt
+          git -C moodle rev-parse HEAD > evidence/moodle.txt
+          php -v > evidence/php.txt
+          cd moodle
+          vendor/bin/phpunit --configuration public/mod/crossduel/phpunit.xml \
+            --fail-on-empty-test-suite --display-notices --display-warnings \
+            --log-junit ../evidence/results.xml --testdox 2>&1 | tee ../evidence/tests.txt
+          exit "${PIPESTATUS[0]}"
+      - name: Archive diagnostic files
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: CrossDuel-Evidence
+          path: evidence/
+          retention-days: 30
