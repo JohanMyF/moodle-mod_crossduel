@@ -102,6 +102,7 @@ function crossduel_generate_draft_layout(array $entries): array {
 
     $anchorplacement = [
         'line' => $anchor['line'],
+        'sortorder' => $anchor['sortorder'] ?? $anchor['line'],
         'word' => $anchor['word'],
         'normalized' => $anchor['normalized'],
         'clue' => $anchor['clue'],
@@ -219,6 +220,7 @@ function crossduel_find_placement_for_entry(array $entry, array $placedwords, ar
 
                 $trialplacement = [
                     'line' => $entry['line'],
+                    'sortorder' => $entry['sortorder'] ?? $entry['line'],
                     'word' => $entry['word'],
                     'normalized' => $entry['normalized'],
                     'clue' => $entry['clue'],
@@ -507,4 +509,123 @@ function crossduel_build_render_matrix(array $layoutresult): array {
     }
 
     return $matrix;
+}
+
+/**
+ * Parse the stored word list into structured rows.
+ *
+ * Each non-blank line must be:
+ *   word|clue
+ *
+ * @param string $rawtext Raw word list from the activity settings
+ * @return array Parsed entries
+ */
+function crossduel_preview_parse_wordlist(string $rawtext): array {
+    $entries = [];
+
+    $lines = preg_split('/\r\n|\r|\n/', $rawtext);
+
+    foreach ($lines as $index => $line) {
+        $parsed = crossduel_parse_wordlist($line);
+        if (!$parsed) {
+            continue;
+        }
+        $word = $parsed[0];
+        $entries[] = [
+            'line' => $index + 1,
+            'sortorder' => count($entries) + 1,
+            'word' => $word['rawword'],
+            'normalized' => $word['normalizedword'],
+            'clue' => $word['cluetext'],
+            'length' => $word['wordlength'],
+        ];
+    }
+
+    return $entries;
+}
+
+/**
+ * Build a lookup of structured stored words keyed by normalized word + sort order.
+ *
+ * This helps us match the preview-generated placed words back to actual
+ * crossduel_word table rows.
+ *
+ * @param int $crossduelid
+ * @return array
+ */
+function crossduel_preview_get_stored_word_lookup(int $crossduelid): array {
+    global $DB;
+
+    $records = $DB->get_records(
+        'crossduel_word',
+        ['crossduelid' => $crossduelid],
+        'sortorder ASC'
+    );
+
+    $lookup = [];
+
+    foreach ($records as $record) {
+        $key = $record->normalizedword . '|' . $record->sortorder;
+        $lookup[$key] = $record;
+    }
+
+    return $lookup;
+}
+
+/**
+ * Save the approved placed words into crossduel_layoutslot and mark the
+ * activity layout as approved.
+ *
+ * Source lines identify words for the teacher. Stored order counts only valid entries.
+ *
+ * @param stdClass $crossduel
+ * @param array $layoutresult
+ * @return void
+ */
+function crossduel_preview_save_approved_layout(stdClass $crossduel, array $layoutresult): void {
+    global $DB;
+
+    $lookup = crossduel_preview_get_stored_word_lookup((int)$crossduel->id);
+
+    $transaction = $DB->start_delegated_transaction();
+
+    // Remove any previous stored layout for this activity.
+    $DB->delete_records('crossduel_layoutslot', ['crossduelid' => $crossduel->id]);
+
+    $cluenumber = 1;
+    $placementorder = 1;
+
+    foreach ($layoutresult['placed'] as $placed) {
+        $key = $placed['normalized'] . '|' . $placed['sortorder'];
+
+        if (!isset($lookup[$key])) {
+            // Fail safely if we cannot match a placed word back to its source row.
+            throw new moodle_exception(
+                'Could not match a placed word back to its stored crossduel_word record: ' . $placed['normalized']
+            );
+        }
+
+        $storedword = $lookup[$key];
+
+        $record = new stdClass();
+        $record->crossduelid = $crossduel->id;
+        $record->wordid = $storedword->id;
+        $record->direction = $placed['direction'];
+        $record->startrow = $placed['startrow'];
+        $record->startcol = $placed['startcol'];
+        $record->cluenumber = $cluenumber;
+        $record->placementorder = $placementorder;
+        $record->isactive = 1;
+
+        $DB->insert_record('crossduel_layoutslot', $record);
+
+        $cluenumber++;
+        $placementorder++;
+    }
+
+    $crossduel->layoutapproved = 1;
+    $crossduel->timemodified = time();
+    $DB->update_record('crossduel', $crossduel);
+
+    $transaction->allow_commit();
 }
