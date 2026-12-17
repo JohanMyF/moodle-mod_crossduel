@@ -13,7 +13,6 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
-// This file is part of Moodle - http://moodle.org/
 
 /**
  * Puzzle layout helper logic for mod_crossduel.
@@ -25,13 +24,23 @@
 
 namespace mod_crossduel\local;
 
-defined('MOODLE_INTERNAL') || die();
-
 use core_text;
 use stdClass;
 
+/**
+ * Translate approved crossword placements into clues and board cells.
+ *
+ * @package    mod_crossduel
+ * @copyright  2026 Johan Venter
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class puzzle_manager {
-
+    /**
+     * Fetch active slots with their associated words and clues.
+     *
+     * @param int $crossduelid
+     * @return array
+     */
     public static function get_approved_layout_rows(int $crossduelid): array {
         global $DB;
 
@@ -62,6 +71,12 @@ class puzzle_manager {
         return $DB->get_records_sql($sql, ['crossduelid' => $crossduelid]);
     }
 
+    /**
+     * Populate the crossword cells from approved placements.
+     *
+     * @param array $layoutrows
+     * @return array
+     */
     public static function build_grid(array $layoutrows): array {
         $grid = [];
 
@@ -91,6 +106,12 @@ class puzzle_manager {
         return $grid;
     }
 
+    /**
+     * Calculate the extent of the crossword.
+     *
+     * @param array $layoutrows
+     * @return array
+     */
     public static function get_bounds(array $layoutrows): array {
         $bounds = [
             'minrow' => 0,
@@ -133,6 +154,14 @@ class puzzle_manager {
         return $bounds;
     }
 
+    /**
+     * Read a letter at the requested coordinates when present.
+     *
+     * @param array $grid
+     * @param int $row
+     * @param int $col
+     * @return string|null
+     */
     public static function get_grid_cell(array $grid, int $row, int $col): ?string {
         if (!isset($grid[$row])) {
             return null;
@@ -145,6 +174,12 @@ class puzzle_manager {
         return $grid[$row][$col];
     }
 
+    /**
+     * Separate across clues from down clues.
+     *
+     * @param array $layoutrows
+     * @return array
+     */
     public static function split_clues(array $layoutrows): array {
         $across = [];
         $down = [];
@@ -173,6 +208,12 @@ class puzzle_manager {
         ];
     }
 
+    /**
+     * Map starting coordinates to displayed clue numbers.
+     *
+     * @param array $layoutrows
+     * @return array
+     */
     public static function get_startcell_numbers(array $layoutrows): array {
         $numbers = [];
 
@@ -189,6 +230,12 @@ class puzzle_manager {
         return $numbers;
     }
 
+    /**
+     * Enumerate the coordinates occupied by a placed word.
+     *
+     * @param stdClass $row
+     * @return array
+     */
     public static function get_word_cells(stdClass $row): array {
         $cells = [];
         $word = $row->normalizedword;
@@ -215,6 +262,14 @@ class puzzle_manager {
         return $cells;
     }
 
+    /**
+     * Combine initial hints and the cells exposed by solved words.
+     *
+     * @param array $layoutrows
+     * @param float $revealpercent
+     * @param array $solvedwordids
+     * @return array
+     */
     public static function get_revealed_cells(array $layoutrows, float $revealpercent, array $solvedwordids): array {
         $revealed = [];
         $allcells = [];
@@ -277,24 +332,33 @@ class puzzle_manager {
         return $revealed;
     }
 
+    /**
+     * Prepare grid cells for rendering the crossword.
+     *
+     * @param array $grid
+     * @param array $bounds
+     * @param array $revealedcells
+     * @param array $startcellnumbers
+     * @return array
+     */
     public static function build_matrix(array $grid, array $bounds, array $revealedcells, array $startcellnumbers = []): array {
-    $rows = [];
+        $rows = [];
 
-    if (empty($grid)) {
-        return $rows;
-    }
+        if (empty($grid)) {
+            return $rows;
+        }
 
-    for ($row = $bounds['minrow']; $row <= $bounds['maxrow']; $row++) {
-        $rowcells = [];
+        for ($row = $bounds['minrow']; $row <= $bounds['maxrow']; $row++) {
+            $rowcells = [];
 
-        for ($col = $bounds['mincol']; $col <= $bounds['maxcol']; $col++) {
-            $cell = self::get_grid_cell($grid, $row, $col);
-            $key = $row . ':' . $col;
-            $isempty = ($cell === null);
-            $isrevealed = isset($revealedcells[$key]);
-            $hasnumber = isset($startcellnumbers[$key]);
+            for ($col = $bounds['mincol']; $col <= $bounds['maxcol']; $col++) {
+                $cell = self::get_grid_cell($grid, $row, $col);
+                $key = $row . ':' . $col;
+                $isempty = ($cell === null);
+                $isrevealed = isset($revealedcells[$key]);
+                $hasnumber = isset($startcellnumbers[$key]);
 
-            $rowcells[] = [
+                $rowcells[] = [
                 'row' => $row,
                 'col' => $col,
                 'letter' => $isempty ? '' : $cell,
@@ -305,14 +369,14 @@ class puzzle_manager {
                 'isfilled' => !$isempty,
                 'hasnumber' => $hasnumber,
                 'number' => $hasnumber ? (string)$startcellnumbers[$key] : '',
+                ];
+            }
+
+            $rows[] = [
+            'cells' => $rowcells,
             ];
         }
 
-        $rows[] = [
-            'cells' => $rowcells,
-        ];
+        return $rows;
     }
-
-    return $rows;
-}
 }

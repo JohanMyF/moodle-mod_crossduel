@@ -24,8 +24,6 @@
 
 namespace mod_crossduel\local;
 
-defined('MOODLE_INTERNAL') || die();
-
 use context_module;
 use stdClass;
 
@@ -33,7 +31,13 @@ use stdClass;
  * Presence and partner discovery helper logic for Cross Duel.
  */
 class presence_manager {
-
+    /**
+     * Record the last time this user visited the activity.
+     *
+     * @param int $crossduelid
+     * @param int $userid
+     * @return void
+     */
     public static function touch_presence(int $crossduelid, int $userid): void {
         global $DB;
 
@@ -56,10 +60,23 @@ class presence_manager {
         $DB->insert_record('crossduel_presence', $record);
     }
 
+    /**
+     * Format a last-seen timestamp for the lobby.
+     *
+     * @param int $lastseen
+     * @return string
+     */
     public static function get_presence_label(int $lastseen): string {
         return get_string('presence_lastseen', 'crossduel', userdate($lastseen));
     }
 
+    /**
+     * Compare the solo progress percentage with the activity threshold.
+     *
+     * @param stdClass $crossduel
+     * @param int $userid
+     * @return bool
+     */
     public static function user_has_passed_activity(stdClass $crossduel, int $userid): bool {
         $percentage = crossduel_get_user_solved_percentage((int)$crossduel->id, $userid);
         $passpercentage = isset($crossduel->passpercentage) ? (float)$crossduel->passpercentage : 60.0;
@@ -67,6 +84,15 @@ class presence_manager {
         return $percentage >= $passpercentage;
     }
 
+    /**
+     * Find recently present users eligible to receive an invitation.
+     *
+     * @param stdClass $crossduel
+     * @param stdClass $course
+     * @param context_module $context
+     * @param int $currentuserid
+     * @return array
+     */
     public static function get_available_multiplayer_partners(
         stdClass $crossduel,
         stdClass $course,
@@ -130,7 +156,7 @@ class presence_manager {
             $available[] = $user;
         }
 
-        usort($available, function($a, $b) {
+        usort($available, function ($a, $b) {
             return strcmp(fullname($a), fullname($b));
         });
 

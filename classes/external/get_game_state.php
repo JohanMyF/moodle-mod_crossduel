@@ -5,6 +5,14 @@
 // it under the terms of the GNU General Public License as published by
 // the Free Software Foundation, either version 3 of the License, or
 // (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
  * External service returning current multiplayer game state.
@@ -27,14 +35,31 @@ use external_single_structure;
 use external_value;
 use mod_crossduel\local\multiplayer_manager;
 
+/**
+ * Report changes to the current shared game.
+ *
+ * @package    mod_crossduel
+ * @copyright  2026 Johan Venter
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class get_game_state extends external_api {
-
+    /**
+     * Describe the course module identifier accepted by the service.
+     *
+     * @return external_function_parameters
+     */
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'cmid' => new external_value(PARAM_INT, 'Course module id'),
         ]);
     }
 
+    /**
+     * Return the current state for the authorised caller.
+     *
+     * @param int $cmid
+     * @return array
+     */
     public static function execute(int $cmid): array {
         global $DB, $USER;
 
@@ -86,6 +111,11 @@ class get_game_state extends external_api {
         ];
     }
 
+    /**
+     * Describe the response fields returned to the browser.
+     *
+     * @return external_single_structure
+     */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'hasgame' => new external_value(PARAM_INT, 'Whether the current user has a multiplayer game'),

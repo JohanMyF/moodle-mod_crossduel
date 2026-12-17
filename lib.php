@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * [Short description of what this file does]
+ * Moodle callbacks for CrossDuel.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>

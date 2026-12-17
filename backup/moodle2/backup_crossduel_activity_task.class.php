@@ -15,14 +15,13 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * [Short description of what this file does]
+ * CrossDuel backup and restore definitions.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>
  * @copyright  2026 Johan Venter
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-
 
 /**
  * Backup task for mod_crossduel.
@@ -54,7 +53,6 @@ require_once($CFG->dirroot . '/mod/crossduel/backup/moodle2/backup_crossduel_ste
  * Defines the backup task for Cross Duel.
  */
 class backup_crossduel_activity_task extends backup_activity_task {
-
     /**
      * Define any particular settings for this activity.
      *

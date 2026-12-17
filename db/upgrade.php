@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * [Short description of what this file does]
+ * CrossDuel database upgrades.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>
@@ -23,13 +23,18 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+/**
+ * Apply schema changes in ascending build order.
+ *
+ * @param int $oldversion
+ * @return bool
+ */
 function xmldb_crossduel_upgrade($oldversion) {
     global $DB;
 
     $dbman = $DB->get_manager();
 
     if ($oldversion < 2026033002) {
-
         /*
          * ---------------------------------------------------------
          * Table: crossduel_attempt
@@ -85,7 +90,6 @@ function xmldb_crossduel_upgrade($oldversion) {
     }
 
     if ($oldversion < 2026040101) {
-
         /*
          * ---------------------------------------------------------
          * Table: crossduel_presence
@@ -116,7 +120,6 @@ function xmldb_crossduel_upgrade($oldversion) {
     }
 
     if ($oldversion < 2026040106) {
-
         /*
          * ---------------------------------------------------------
          * SAFETY STEP: ensure crossduel_presence exists even if a

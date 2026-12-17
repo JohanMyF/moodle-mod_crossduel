@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * [Short description of what this file does]
+ * CrossDuel backup and restore definitions.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>
@@ -23,13 +23,11 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-defined('MOODLE_INTERNAL') || die();
 
 /**
  * Structure step to back up one Cross Duel activity.
  */
 class backup_crossduel_activity_structure_step extends backup_activity_structure_step {
-
     /**
      * Define the structure of the backup data for this activity.
      *

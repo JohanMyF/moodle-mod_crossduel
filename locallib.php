@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * [Short description of what this file does]
+ * Local crossword helpers.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>
@@ -23,7 +23,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-defined('MOODLE_INTERNAL') || die();
 
 /**
  * Build a deterministic draft layout from parsed Cross Duel entries.
@@ -79,7 +78,7 @@ function crossduel_generate_draft_layout(array $entries): array {
      * This makes generation deterministic and easy to reason about.
      * -------------------------------------------------------------
      */
-    usort($entries, function(array $a, array $b): int {
+    usort($entries, function (array $a, array $b): int {
         if ((int)$a['length'] === (int)$b['length']) {
             return ((int)$a['line'] <=> (int)$b['line']);
         }

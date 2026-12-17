@@ -25,8 +25,6 @@
 
 namespace mod_crossduel\privacy;
 
-defined('MOODLE_INTERNAL') || die();
-
 use context;
 use context_module;
 use core_privacy\local\metadata\collection;
@@ -42,9 +40,9 @@ use core_privacy\local\request\writer;
  */
 class provider implements
     \core_privacy\local\metadata\provider,
-    \core_privacy\local\request\plugin\provider,
-    \core_privacy\local\request\core_userlist_provider {
-
+    \core_privacy\local\request\core_userlist_provider,
+    \core_privacy\local\request\plugin\provider
+{
     /**
      * Describe the personal data stored by Cross Duel.
      *
@@ -181,7 +179,7 @@ class provider implements
         }
 
         $crossduelids = array_values(array_unique($contexttocrossduel));
-        list($insql, $params) = $DB->get_in_or_equal($crossduelids, SQL_PARAMS_NAMED);
+        [$insql, $params] = $DB->get_in_or_equal($crossduelids, SQL_PARAMS_NAMED);
 
         $attempts = $DB->get_records_select(
             'crossduel_attempt',
@@ -193,7 +191,7 @@ class provider implements
 
         $attemptwords = [];
         if ($attemptids) {
-            list($ainsql, $aparams) = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
+            [$ainsql, $aparams] = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
             $attemptwords = $DB->get_records_select(
                 'crossduel_attempt_word',
                 "attemptid $ainsql",
@@ -217,7 +215,7 @@ class provider implements
 
         $moves = [];
         if ($gameids) {
-            list($ginsql, $gparams) = $DB->get_in_or_equal($gameids, SQL_PARAMS_NAMED);
+            [$ginsql, $gparams] = $DB->get_in_or_equal($gameids, SQL_PARAMS_NAMED);
             $moves = $DB->get_records_select(
                 'crossduel_move',
                 "gameid $ginsql AND userid = :userid",
@@ -350,14 +348,14 @@ class provider implements
         $attempts = $DB->get_records('crossduel_attempt', ['crossduelid' => $crossduelid]);
         if ($attempts) {
             $attemptids = array_keys($attempts);
-            list($insql, $params) = $DB->get_in_or_equal($attemptids);
+            [$insql, $params] = $DB->get_in_or_equal($attemptids);
             $DB->delete_records_select('crossduel_attempt_word', "attemptid $insql", $params);
         }
 
         $games = $DB->get_records('crossduel_game', ['crossduelid' => $crossduelid]);
         if ($games) {
             $gameids = array_keys($games);
-            list($insql, $params) = $DB->get_in_or_equal($gameids);
+            [$insql, $params] = $DB->get_in_or_equal($gameids);
             $DB->delete_records_select('crossduel_move', "gameid $insql", $params);
         }
 
@@ -472,7 +470,7 @@ class provider implements
             return;
         }
 
-        list($uinsql, $uparams) = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+        [$uinsql, $uparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
 
         $attempts = $DB->get_records_select(
             'crossduel_attempt',
@@ -482,7 +480,7 @@ class provider implements
 
         if ($attempts) {
             $attemptids = array_keys($attempts);
-            list($ainsql, $aparams) = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
+            [$ainsql, $aparams] = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
             $DB->delete_records_select('crossduel_attempt_word', "attemptid $ainsql", $aparams);
         }
 
@@ -500,8 +498,8 @@ class provider implements
 
         if ($games) {
             $gameids = array_keys($games);
-            list($ginsql, $gparams) = $DB->get_in_or_equal($gameids, SQL_PARAMS_NAMED);
-            list($muinsql, $muparams) = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+            [$ginsql, $gparams] = $DB->get_in_or_equal($gameids, SQL_PARAMS_NAMED);
+            [$muinsql, $muparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
 
             $DB->delete_records_select(
                 'crossduel_move',
@@ -558,7 +556,7 @@ class provider implements
             return;
         }
 
-        list($cinsql, $cparams) = $DB->get_in_or_equal($crossduelids, SQL_PARAMS_NAMED);
+        [$cinsql, $cparams] = $DB->get_in_or_equal($crossduelids, SQL_PARAMS_NAMED);
 
         $attempts = $DB->get_records_select(
             'crossduel_attempt',
@@ -568,7 +566,7 @@ class provider implements
 
         if ($attempts) {
             $attemptids = array_keys($attempts);
-            list($ainsql, $aparams) = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
+            [$ainsql, $aparams] = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
 
             $DB->delete_records_select('crossduel_attempt_word', "attemptid $ainsql", $aparams);
         }
@@ -587,7 +585,7 @@ class provider implements
 
         if ($games) {
             $gameids = array_keys($games);
-            list($ginsql, $gparams) = $DB->get_in_or_equal($gameids, SQL_PARAMS_NAMED);
+            [$ginsql, $gparams] = $DB->get_in_or_equal($gameids, SQL_PARAMS_NAMED);
 
             $DB->delete_records_select(
                 'crossduel_move',
@@ -646,7 +644,7 @@ class provider implements
 
         if ($attempts) {
             $attemptids = array_keys($attempts);
-            list($insql, $params) = $DB->get_in_or_equal($attemptids);
+            [$insql, $params] = $DB->get_in_or_equal($attemptids);
             $DB->delete_records_select('crossduel_attempt_word', "attemptid $insql", $params);
         }
 
@@ -667,7 +665,7 @@ class provider implements
 
         if ($games) {
             $gameids = array_keys($games);
-            list($insql, $params) = $DB->get_in_or_equal($gameids);
+            [$insql, $params] = $DB->get_in_or_equal($gameids);
             $params['userid'] = $userid;
             $DB->delete_records_select('crossduel_move', "gameid $insql AND userid = :userid", $params);
 
@@ -724,7 +722,7 @@ class provider implements
             return $contexttocrossduel;
         }
 
-        list($insql, $params) = $DB->get_in_or_equal(array_values($cmids), SQL_PARAMS_NAMED);
+        [$insql, $params] = $DB->get_in_or_equal(array_values($cmids), SQL_PARAMS_NAMED);
 
         $sql = "
             SELECT cm.id AS cmid, cm.instance

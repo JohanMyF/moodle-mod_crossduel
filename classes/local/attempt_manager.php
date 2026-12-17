@@ -24,15 +24,19 @@
 
 namespace mod_crossduel\local;
 
-defined('MOODLE_INTERNAL') || die();
-
 use stdClass;
 
 /**
  * Single-player attempt helper logic for Cross Duel.
  */
 class attempt_manager {
-
+    /**
+     * Resume the existing solo attempt or initialise one.
+     *
+     * @param int $crossduelid
+     * @param int $userid
+     * @return stdClass
+     */
     public static function get_or_create_attempt(int $crossduelid, int $userid): stdClass {
         global $DB;
 
@@ -57,6 +61,12 @@ class attempt_manager {
         return $attempt;
     }
 
+    /**
+     * Index solved words by word identifier.
+     *
+     * @param int $attemptid
+     * @return array
+     */
     public static function get_solved_word_ids(int $attemptid): array {
         global $DB;
 
@@ -74,6 +84,15 @@ class attempt_manager {
         return $wordids;
     }
 
+    /**
+     * Record the latest response without removing earlier credit.
+     *
+     * @param int $attemptid
+     * @param int $wordid
+     * @param string $useranswer
+     * @param bool $correct
+     * @return void
+     */
     public static function store_attempt_word(int $attemptid, int $wordid, string $useranswer, bool $correct): void {
         global $DB;
 
@@ -104,6 +123,14 @@ class attempt_manager {
         $DB->insert_record('crossduel_attempt_word', $record);
     }
 
+    /**
+     * Update solo completion against the approved layout.
+     *
+     * @param stdClass $attempt
+     * @param array $layoutrows
+     * @param array $solvedwordids
+     * @return void
+     */
     public static function update_attempt_completion(stdClass $attempt, array $layoutrows, array $solvedwordids): void {
         global $DB;
 

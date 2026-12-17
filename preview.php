@@ -15,14 +15,13 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * [Short description of what this file does]
+ * Preview and approve a crossword layout.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>
  * @copyright  2026 Johan Venter
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-
 
 require('../../config.php');
 require_once(__DIR__ . '/lib.php');
@@ -70,7 +69,7 @@ function crossduel_preview_parse_wordlist(string $rawtext): array {
             continue;
         }
 
-        list($word, $clue) = array_map('trim', explode('|', $line, 2));
+        [$word, $clue] = array_map('trim', explode('|', $line, 2));
 
         if ($word === '' || $clue === '') {
             continue;
@@ -418,7 +417,7 @@ if (!empty($layoutresult['placed'])) {
     echo html_writer::start_tag('form', [
         'method' => 'post',
         'action' => $PAGE->url->out(false),
-        'style' => 'display:inline;'
+        'style' => 'display:inline;',
     ]);
 
     echo html_writer::empty_tag('input', [
