@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/crossduel/db" VERSION="2026040101" COMMENT="XMLDB file for mod_crossduel"
+<XMLDB PATH="mod/crossduel/db" VERSION="2026121701" COMMENT="XMLDB file for mod_crossduel"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -15,6 +15,7 @@
 
                 <FIELD NAME="wordlist" TYPE="text" NOTNULL="false" COMMENT="Raw teacher-entered word list in word|clue format"/>
                 <FIELD NAME="revealpercent" TYPE="number" LENGTH="5" DECIMALS="2" NOTNULL="true" DEFAULT="10.00" COMMENT="Percentage of letters revealed before play begins"/>
+                <FIELD NAME="intelligenthints" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Use balanced opening hints instead of the original first-letter rule"/>
                 <FIELD NAME="passpercentage" TYPE="number" LENGTH="5" DECIMALS="2" NOTNULL="true" DEFAULT="60.00" COMMENT="Passing percentage required for success"/>
                 <FIELD NAME="grade" TYPE="number" LENGTH="10" DECIMALS="2" NOTNULL="true" DEFAULT="100.00" COMMENT="Maximum grade for the activity"/>
 

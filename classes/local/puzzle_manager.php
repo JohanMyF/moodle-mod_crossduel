@@ -263,6 +263,146 @@ class puzzle_manager {
     }
 
     /**
+     * Select the activity's opening rule, then reveal earned letters without moving hints.
+     *
+     * @param stdClass $activity Activity settings.
+     * @param array $rows Approved placements in display order.
+     * @param array $solved Solved word identifiers keyed by id.
+     * @return array Set of visible coordinates.
+     */
+    public static function get_activity_hints(stdClass $activity, array $rows, array $solved): array {
+        $percent = (float)$activity->revealpercent;
+        if (empty($activity->intelligenthints)) {
+            return self::get_revealed_cells($rows, $percent, $solved);
+        }
+
+        $visible = self::opening_hints($rows, $percent);
+        foreach ($rows as $row) {
+            if (isset($solved[(int)$row->wordid])) {
+                foreach (self::get_word_cells($row) as $cell) {
+                    $visible[$cell['row'] . ':' . $cell['col']] = true;
+                }
+            }
+        }
+        return $visible;
+    }
+
+    /**
+     * Count each crossing once and give every word one opportunity per round.
+     *
+     * @param array $rows Approved placements.
+     * @param float $percent Target percentage of occupied cells.
+     * @return array Opening hints keyed by coordinates.
+     */
+    private static function opening_hints(array $rows, float $percent): array {
+        $owners = [];
+        $remaining = [];
+        $rounds = [];
+        foreach ($rows as $index => $row) {
+            $keys = [];
+            foreach (self::get_word_cells($row) as $cell) {
+                $key = $cell['row'] . ':' . $cell['col'];
+                $owners[$key][] = $index;
+                $keys[] = $key;
+            }
+            $remaining[$index] = count($keys);
+            foreach (self::spaced_keys($keys) as $round => $key) {
+                $rounds[$round][$key] = true;
+            }
+        }
+
+        $target = (int)round(count($owners) * $percent / 100, 0, PHP_ROUND_HALF_UP);
+        $visible = self::select_hints($rounds, $owners, $remaining, $target);
+        if (count($visible) < $target) {
+            // A shared first square can block both two-letter answers. Try separate squares first.
+            $separate = [];
+            $shared = [];
+            foreach ($rounds as $round => $cells) {
+                foreach (array_keys($cells) as $key) {
+                    if (count($owners[$key]) === 1) {
+                        $separate[$round][$key] = true;
+                    } else {
+                        $shared[$round][$key] = true;
+                    }
+                }
+            }
+            $alternate = self::select_hints(array_merge($separate, $shared), $owners, $remaining, $target);
+            if (count($alternate) > count($visible)) {
+                return $alternate;
+            }
+        }
+        return $visible;
+    }
+
+    /**
+     * Take the first safe squares in the given order.
+     *
+     * @param array $rounds Groups of candidate squares.
+     * @param array $owners Word indexes at each square.
+     * @param array $remaining Hidden letter counts.
+     * @param int $target Opening hint budget.
+     * @return array Visible coordinates.
+     */
+    private static function select_hints(array $rounds, array $owners, array $remaining, int $target): array {
+        $visible = [];
+        foreach ($rounds as $round) {
+            foreach (array_keys($round) as $key) {
+                if (count($visible) >= $target) {
+                    return $visible;
+                }
+                if (!isset($visible[$key]) && self::can_reveal($owners[$key], $remaining)) {
+                    $visible[$key] = true;
+                    foreach ($owners[$key] as $index) {
+                        $remaining[$index]--;
+                    }
+                }
+            }
+        }
+        return $visible;
+    }
+
+    /**
+     * Check every word sharing the square, including short crossing words.
+     *
+     * @param array $owners Placement indexes at this square.
+     * @param array $remaining Hidden letters per placement.
+     * @return bool Whether a hint would leave each answer incomplete.
+     */
+    private static function can_reveal(array $owners, array $remaining): bool {
+        foreach ($owners as $index) {
+            if ($remaining[$index] <= 1) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Start with both ends, then bisect the gaps in breadth-first order.
+     *
+     * @param array $keys Ordered coordinates of one answer.
+     * @return array Coordinates in hint priority order.
+     */
+    private static function spaced_keys(array $keys): array {
+        $last = count($keys) - 1;
+        if ($last < 2) {
+            return $keys;
+        }
+        $result = [$keys[0], $keys[$last]];
+        $gaps = [[0, $last]];
+        for ($i = 0; isset($gaps[$i]); $i++) {
+            [$left, $right] = $gaps[$i];
+            if ($right - $left > 1) {
+                $middle = intdiv($left + $right, 2);
+                $result[] = $keys[$middle];
+                $gaps[] = [$left, $middle];
+                $gaps[] = [$middle, $right];
+            }
+        }
+        return $result;
+    }
+
+    /**
      * Combine initial hints and the cells exposed by solved words.
      *
      * @param array $layoutrows

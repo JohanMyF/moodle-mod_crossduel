@@ -419,7 +419,7 @@ $completion = new completion_info($course);
             $bounds = puzzle_manager::get_bounds($layoutrows);
             $clues = puzzle_manager::split_clues($layoutrows);
             $startcellnumbers = puzzle_manager::get_startcell_numbers($layoutrows);
-            $revealedcells = puzzle_manager::get_revealed_cells($layoutrows, (float)$crossduel->revealpercent, $solvedwordids);
+            $revealedcells = puzzle_manager::get_activity_hints($crossduel, $layoutrows, $solvedwordids);
             $matrix = puzzle_manager::build_matrix($grid, $bounds, $revealedcells, $startcellnumbers);
         }
     }

@@ -147,5 +147,15 @@ function xmldb_crossduel_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026040106, 'crossduel');
     }
 
+    if ($oldversion < 2026121701) {
+        // Existing boards keep their original opening letters, including unfinished games.
+        $table = new xmldb_table('crossduel');
+        $field = new xmldb_field('intelligenthints', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'revealpercent');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026121701, 'crossduel');
+    }
+
     return true;
 }

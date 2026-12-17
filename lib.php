@@ -141,6 +141,7 @@ function crossduel_refresh_word_rows(int $crossduelid, string $rawwordlist): voi
 function crossduel_add_instance($data, $mform) {
     global $DB;
 
+    $data->intelligenthints = 1;
     $data->timecreated = time();
     $data->timemodified = time();
     $data->layoutapproved = 0;

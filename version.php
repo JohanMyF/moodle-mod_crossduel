@@ -26,7 +26,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'mod_crossduel';
-$plugin->version = 2026040280;
+$plugin->version = 2026121701;
 $plugin->requires = 2023100900;
 $plugin->maturity = MATURITY_ALPHA;
 $plugin->release = '0.1 alpha';

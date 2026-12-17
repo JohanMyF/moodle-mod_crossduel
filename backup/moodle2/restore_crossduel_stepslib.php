@@ -56,6 +56,8 @@ class restore_crossduel_activity_structure_step extends restore_activity_structu
         $oldid = $data->id;
 
         $data->course = $this->get_courseid();
+        // Backups made before intelligent hints used the original reveal algorithm.
+        $data->intelligenthints = (int)($data->intelligenthints ?? 0);
 
         $newitemid = $DB->insert_record('crossduel', $data);
 

@@ -16,6 +16,13 @@ It supports both single-player practice and pseudo-real-time multiplayer gamepla
 - Works asynchronously — players do not need to be online at the same time
 - Safe single-player mode for practice and testing
 
+
+### Opening hints
+
+New activities count each occupied square once. The percentage rounds to the nearest whole square, with halves rounded up. A small board can start with zero hints. Starting letters have priority. Extra hints rotate among words and are spaced along each answer. A square stays hidden if revealing it would complete any answer at the start. This can reduce the actual count.
+
+The same board and percentage give both learners the same hints after reload. Solving a clue reveals all of its letters, including crossings. Existing activities and restored older backups keep their original hint rule.
+
 ---
 
 ## 📝 Authoring Content
