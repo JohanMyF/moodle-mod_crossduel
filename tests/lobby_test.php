@@ -149,4 +149,35 @@ final class lobby_test extends \advanced_testcase {
         }
         $this->assertLessThanOrEqual($queries[0] + 2, $queries[1], 'Lobby must avoid per-partner queries.');
     }
+
+    /**
+     * A second request cannot create another invitation for the same two players.
+     */
+    public function test_reciprocal_invitation(): void {
+        global $DB;
+        [$activity, , , $a, $ids] = $this->prepare_lobby(1);
+        $b = $ids[0];
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $b));
+        $this->assertFalse(multiplayer_manager::create_invitation($activity, $b, $a));
+        $this->assertFalse(multiplayer_manager::create_invitation($activity, $a, $b));
+        $this->assertEquals(1, $DB->count_records('crossduel_game', ['crossduelid' => $activity->id]));
+        $this->assertCount(1, multiplayer_manager::get_incoming_invites($activity->id, $b));
+        $this->assertEmpty(multiplayer_manager::get_incoming_invites($activity->id, $a));
+    }
+
+    /**
+     * A simultaneous contender must not take an occupied player. A decline allows a fresh pairing.
+     */
+    public function test_competing_partners(): void {
+        [$activity, , , $a, $ids] = $this->prepare_lobby(2);
+        [$b, $c] = $ids;
+        $this->assertFalse(multiplayer_manager::create_invitation($activity, $a, $a));
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $b));
+        $this->assertFalse(multiplayer_manager::create_invitation($activity, $c, $b));
+        $this->assertFalse(multiplayer_manager::create_invitation($activity, $a, $c));
+        $game = multiplayer_manager::get_user_current_game($activity->id, $a);
+        multiplayer_manager::decline_invitation($game);
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $c, $b));
+        $this->assertFalse(multiplayer_manager::user_is_busy($activity->id, $a));
+    }
 }

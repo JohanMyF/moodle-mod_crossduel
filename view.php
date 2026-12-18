@@ -107,7 +107,15 @@ $completion = new completion_info($course);
                         \core\output\notification::NOTIFY_WARNING,
                     );
                 } else {
-                    multiplayer_manager::create_invitation($crossduel, (int)$USER->id, $inviteuserid);
+                    $sent = multiplayer_manager::create_invitation($crossduel, (int)$USER->id, $inviteuserid);
+                    if (!$sent) {
+                        redirect(
+                            $crossduelviewurl,
+                            get_string('err_learner_not_available', 'crossduel'),
+                            null,
+                            \core\output\notification::NOTIFY_WARNING,
+                        );
+                    }
                     redirect(
                         $crossduelviewurl,
                         get_string('invitation_sent_success', 'crossduel'),

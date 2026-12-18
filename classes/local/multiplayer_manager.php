@@ -93,14 +93,52 @@ class multiplayer_manager {
     }
 
     /**
-     * Record a pending invitation between two learners.
+     * Reserve both players in a consistent order and recheck after waiting.
      *
-     * @param stdClass $crossduel
-     * @param int $fromuserid
-     * @param int $touserid
-     * @return void
+     * @param stdClass $crossduel Activity.
+     * @param int $fromuserid Inviting learner.
+     * @param int $touserid Invited learner.
+     * @return bool Whether this request created the invitation.
      */
-    public static function create_invitation(stdClass $crossduel, int $fromuserid, int $touserid): void {
+    public static function create_invitation(stdClass $crossduel, int $fromuserid, int $touserid): bool {
+        if ($fromuserid <= 0 || $touserid <= 0 || $fromuserid === $touserid) {
+            return false;
+        }
+
+        $activityid = (int)$crossduel->id;
+        $players = [$fromuserid, $touserid];
+        sort($players, SORT_NUMERIC);
+        $factory = \core\lock\lock_config::get_lock_factory('mod_crossduel_player');
+        $locks = [];
+        try {
+            foreach ($players as $player) {
+                $lock = $factory->get_lock($activityid . '_' . $player, 5);
+                if (!$lock) {
+                    throw new \moodle_exception('locktimeout');
+                }
+                $locks[] = $lock;
+            }
+
+            if (self::user_is_busy($activityid, $fromuserid) || self::user_is_busy($activityid, $touserid)) {
+                return false;
+            }
+            self::insert_invitation($crossduel, $fromuserid, $touserid);
+            return true;
+        } finally {
+            foreach (array_reverse($locks) as $heldlock) {
+                $heldlock->release();
+            }
+        }
+    }
+
+    /**
+     * Write the invitation while holding both player locks.
+     *
+     * @param stdClass $crossduel Activity.
+     * @param int $fromuserid Inviting learner.
+     * @param int $touserid Invited learner.
+     */
+    private static function insert_invitation(stdClass $crossduel, int $fromuserid, int $touserid): void {
         global $DB;
 
         $game = new stdClass();
