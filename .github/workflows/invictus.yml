@@ -3,6 +3,7 @@ on:
   push:
     branches: [qa-0.3]
     paths:
+      - '.github/workflows/invictus.yml'
       - 'amd/**'
       - 'templates/**'
       - 'styles.css'
