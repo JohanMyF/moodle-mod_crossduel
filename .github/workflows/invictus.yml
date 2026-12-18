@@ -3,7 +3,6 @@ on:
   push:
     branches: [qa-0.3]
     paths:
-      - '.github/workflows/invictus.yml'
       - 'amd/**'
       - 'templates/**'
       - 'styles.css'
@@ -273,13 +272,27 @@ jobs:
                   if(tabs++>=80)throw Error('Tab could not reach '+label+' within 80 presses');
                   await page.keyboard.press('Tab');
               }
-              await page.waitForTimeout(120);
+              // Observe natural keyboard scrolling without moving the viewport.
+              const motion=await control.evaluate(async el=>{
+                  const start=performance.now();
+                  let previous='',stable=0,initial;
+                  for(let i=0;i<60;i++){
+                      const r=el.getBoundingClientRect();
+                      const pos=[r.x,r.y,r.width,r.height,scrollY].join(',');
+                      if(i===0)initial=pos;
+                      stable=pos===previous?stable+1:0;
+                      if(stable>=5&&performance.now()-start>=300)return {initial,final:pos,settled:true};
+                      previous=pos;
+                      await new Promise(resolve=>setTimeout(resolve,50));
+                  }
+                  return {initial,final:previous,settled:false};
+              });
               const info=await control.evaluate(el=>{
                   const r=el.getBoundingClientRect(),s=getComputedStyle(el);
-                  return {centreVisible:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),
+                  return {focused:document.activeElement===el,centreVisible:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),
                       outline:s.outline,shadow:s.boxShadow,labels:Array.from(el.labels||[],l=>l.innerText.trim())};
               });
-              record(label,'keyboard access and unobstructed centre',info.centreVisible,{tabs,...info});
+              record(label,'keyboard access and unobstructed centre',motion.settled&&info.focused&&info.centreVisible,{tabs,motion,...info});
               if(/^(0[1-4])-/.test(label))await page.screenshot({path:'evidence/focus-'+label+'.png'});
           }
           async function disclosure(page,label) {
@@ -288,8 +301,9 @@ jobs:
               if(!await toggle.isVisible())return;
               const visible=await body.isVisible();
               const text=(await toggle.innerText()).trim();
-              const state=await toggle.getAttribute('aria-expanded');
-              record(label,'details state',state===String(visible)&&!(/hide/i.test(text)&&!visible)&&!(/show/i.test(text)&&visible),{visible,text,state});
+              const state=await toggle.evaluate(el=>el.matches('details > summary:first-child')?
+                  String(el.parentElement.open):el.getAttribute('aria-expanded'));
+              record(label,'details state',state===String(visible)&&text===(visible?'Hide details':'Show details'),{visible,text,state});
           }
           async function narrow(page,label) {
               const original=page.viewportSize();
@@ -374,7 +388,7 @@ jobs:
                   const r=el.getBoundingClientRect();
                   return r.right<=1 || r.width===0 || getComputedStyle(el).visibility==='hidden';
               }),null,{timeout:6000});
-              // The details panel starts collapsing 500 ms after init. Wait for a stable layout before centring.
+              // Wait for a stable layout before centring.
               await page.waitForFunction(()=> !window.M?.util?.pending_js?.length,null,{timeout:15000});
               await page.locator(grid).evaluate(async table=>{
                   await new Promise(resolve=>setTimeout(resolve,1150));
@@ -552,7 +566,7 @@ jobs:
           root.mkdir(exist_ok=True)
           (root/'summary.md').write_text(summary)
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write(summary)
-          if failures or moves!=20 or sizes!=4 or states<2 or len(scans)!=10:raise SystemExit('Review Invictus evidence')
+          if failures or moves!=20 or sizes!=4 or states!=4 or len(scans)!=10:raise SystemExit('Review Invictus evidence')
           PY
       - name: Keep screenshots and diagnostics
         if: always()
