@@ -1,0 +1,221 @@
+name: CrossDuel endurance - Professor Minerva
+on:
+  push:
+    branches: [qa-0.3]
+    paths:
+      - '.github/workflows/minerva.yml'
+      - '**/*.php'
+      - 'CHANGELOG.md'
+      - 'db/install.xml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Moodle 5.2 - PHP 8.3 - MariaDB
+    timeout-minutes: 25
+    runs-on: ubuntu-24.04
+
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MYSQL_CHARACTER_SET_SERVER: utf8mb4
+          MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v6
+        with:
+          path: plugin
+          persist-credentials: false
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, dom, gd, iconv, intl, json, mbstring, pdo, pdo_mysql, mysqli, simplexml, soap, sodium, xml, xmlreader, xmlwriter, zip, exif
+          ini-values: max_input_vars=5000, opcache.enable_cli=1, opcache.jit=disable
+          coverage: none
+
+      - name: Initialise Moodle Plugin CI
+        run: |
+          composer create-project -n --no-dev --prefer-dist moodlehq/moodle-plugin-ci ci ^4
+          echo "$(cd ci/bin && pwd)" >> "$GITHUB_PATH"
+          echo "$(cd ci/vendor/bin && pwd)" >> "$GITHUB_PATH"
+          sudo locale-gen en_AU.UTF-8
+          echo "NVM_DIR=$HOME/.nvm" >> "$GITHUB_ENV"
+
+      - name: Install Moodle 5.2 and plugin
+        id: install
+        run: moodle-plugin-ci install --plugin ./plugin --db-host=127.0.0.1
+        env:
+          DB: mariadb
+          MOODLE_BRANCH: MOODLE_502_STABLE
+
+      - name: Prepare isolated scaling test
+        run: |
+          set -eu
+          mkdir -p report
+          echo 'size,operation,ms,queries,extra_KiB' > report/samples.csv
+          echo "MINERVA_FILE=$GITHUB_WORKSPACE/report/samples.csv" >> "$GITHUB_ENV"
+          git -C moodle rev-parse HEAD > report/moodle-commit.txt
+          php -v > report/php-version.txt
+          testfile=moodle/public/mod/crossduel/tests/minerva_test.php
+          test ! -e "$testfile"
+          cat > "$testfile" <<'PHP'
+          <?php
+          namespace mod_crossduel;
+
+          defined('MOODLE_INTERNAL') || die();
+          global $CFG;
+          require_once($CFG->dirroot . '/mod/crossduel/lib.php');
+
+          #[\PHPUnit\Framework\Attributes\CoversNothing]
+          final class minerva_test extends \advanced_testcase {
+              private function sample(int $n, string $operation, callable $call) {
+                  global $DB;
+                  gc_collect_cycles();
+                  $q = $DB->perf_get_queries();
+                  memory_reset_peak_usage();
+                  $base = memory_get_usage();
+                  $start = hrtime(true);
+                  $value = $call();
+                  $ms = (hrtime(true) - $start) / 1000000;
+                  $extra = max(0, memory_get_peak_usage() - $base);
+                  $queries = $DB->perf_get_queries() - $q;
+                  $row = [$n, $operation, round($ms, 3), $queries, round($extra / 1024, 1)];
+                  file_put_contents(getenv('MINERVA_FILE'), implode(',', $row) . PHP_EOL, FILE_APPEND);
+                  return $value;
+              }
+
+              public function test_minerva_scale(): void {
+                  global $DB, $CFG;
+                  require_once($CFG->dirroot . '/mod/crossduel/locallib.php');
+                  $this->resetAfterTest();
+                  $this->setAdminUser();
+                  $gen = $this->getDataGenerator();
+                  $course = $gen->create_course();
+                  $cm = $gen->create_module('crossduel', [
+                      'course'=>$course->id, 'name'=>'Scaling', 'wordlist'=>"CAT|Pet\nCAR|Vehicle",
+                      'grade'=>80, 'passpercentage'=>75, 'revealpercent'=>10,
+                  ]);
+                  $activity = $DB->get_record('crossduel', ['id'=>$cm->id], '*', MUST_EXIST);
+                  $entries = crossduel_preview_parse_wordlist($activity->wordlist);
+                  crossduel_preview_save_approved_layout($activity, crossduel_generate_draft_layout($entries));
+                  $rows = array_values(local\puzzle_manager::get_approved_layout_rows($activity->id));
+                  $this->assertCount(2, $rows);
+                  $context = \context_module::instance($cm->cmid);
+                  $ids = [];
+                  for ($i=0; $i<103; $i++) {
+                      $id = (int)$gen->create_user()->id;
+                      $gen->enrol_user($id, $course->id, 'student');
+                      $ids[] = $id;
+                  }
+                  [$self, $a, $b] = $ids;
+                  $this->setUser($self);
+                  $expected = [];
+                  $lookup = fn()=>local\presence_manager::get_available_multiplayer_partners($activity, $course, $context, $self);
+                  foreach ([10,50,100] as $n) {
+                      $expected = array_slice($ids,3,$n);
+                      foreach (array_merge([$self],$expected) as $id) {
+                          local\presence_manager::touch_presence($activity->id,$id);
+                      }
+                      $this->assertCount($n,$lookup());
+                      for ($i=0; $i<5; $i++) {
+                          $actual=$this->sample($n,'lobby_partners',$lookup);
+                          $this->assertEqualsCanonicalizing($expected,array_map('intval',array_column($actual,'id')));
+                      }
+                  }
+                  $this->setAdminUser();
+                  $games=0;
+                  foreach ([10,100,1000] as $limit) {
+                      $batch=[];
+                      while ($games<$limit) {
+                          $games++;
+                          $gameid=$DB->insert_record('crossduel_game',[
+                              'crossduelid'=>$activity->id,'playera'=>$a,'playerb'=>$b,'horizontalplayer'=>$a,
+                              'verticalplayer'=>$b,'status'=>'completed','currentturn'=>$b,'lastplayer'=>$b,
+                              'solvedwordsjson'=>json_encode(array_map('intval',array_column($rows,'wordid'))),
+                              'timecreated'=>time()-100,'timemodified'=>time()-10,'lastmovetime'=>time()-10,
+                          ]);
+                          for ($m=0;$m<10;$m++) {
+                              $idx=$m%2;
+                              $batch[]=['gameid'=>$gameid,'userid'=>$idx?$b:$a,'wordid'=>$rows[$idx]->wordid,
+                                  'direction'=>$rows[$idx]->direction,'submittedanswer'=>$m<8?'DOG':$rows[$idx]->normalizedword,
+                                  'correct'=>(int)($m>=8),'timecreated'=>time()-100+$m];
+                          }
+                          if (count($batch)>=500) {
+                              $DB->insert_records('crossduel_move',$batch);
+                              $batch=[];
+                          }
+                      }
+                      if ($batch) { $DB->insert_records('crossduel_move',$batch); }
+                      $this->assertEquals($limit*10,$DB->count_records('crossduel_move'));
+                      $read=fn()=>local\multiplayer_manager::get_user_current_game($activity->id,$a);
+                      $regrade=fn()=>crossduel_update_grades($activity);
+                      $read();
+                      $regrade();
+                      $item=$DB->get_field('grade_items','id',['itemmodule'=>'crossduel','iteminstance'=>$activity->id,'itemnumber'=>0],MUST_EXIST);
+                      for ($i=0;$i<5;$i++) {
+                          $latest=$this->sample($limit*10,'latest_game_by_moves',$read);
+                          $this->assertEquals($gameid,$latest->id);
+                          $this->sample($limit*10,'regrade_by_moves',$regrade);
+                          foreach ([$a,$b] as $id) {
+                              $this->assertEquals(80,(float)$DB->get_field('grade_grades','rawgrade',['userid'=>$id,'itemid'=>$item],MUST_EXIST));
+                          }
+                      }
+                      $this->assertEquals($limit,$DB->count_records('crossduel_game'));
+                      $this->assertEquals($limit*10,$DB->count_records('crossduel_move'));
+                  }
+              }
+          }
+          PHP
+          php -l "$testfile"
+
+      - name: Run PHPUnit including scaling test
+        run: |
+          set -eo pipefail
+          moodle-plugin-ci phpunit --fail-on-warning 2>&1 | tee report/phpunit.txt
+
+      - name: Verify measurements and publish summary
+        run: |
+          python3 - <<'PYTHON'
+          import csv,os,statistics,pathlib
+          p=pathlib.Path('report')
+          rows=list(csv.DictReader((p/'samples.csv').open()))
+          assert len(rows)==45,len(rows)
+          lines=['## CrossDuel | Professor Minerva',os.environ['GITHUB_SHA'],'','Operation | Size | Median ms | Slowest ms | Median queries | Max extra KiB','---|---:|---:|---:|---:|---:']
+          for op,sizes in [('lobby_partners',[10,50,100]),('latest_game_by_moves',[100,1000,10000]),('regrade_by_moves',[100,1000,10000])]:
+              for n in sizes:
+                  group=[r for r in rows if r['operation']==op and int(r['size'])==n]
+                  assert len(group)==5,(op,n)
+                  ms=[float(r['ms']) for r in group]
+                  queries=statistics.median(int(r['queries']) for r in group)
+                  memory=max(float(r['extra_KiB']) for r in group)
+                  lines.append(f'{op} | {n} | {statistics.median(ms)} | {max(ms)} | {queries} | {memory}')
+          lines+=['','Lobby size counts eligible partners. History size counts moves across repeated games for two learners. Five warm samples per case. These are sequential measurements, not concurrent traffic or a capacity rating.']
+          report='\n'.join(lines)+'\n'
+          print(report)
+          (p/'summary.md').write_text(report)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write(report)
+          PYTHON
+
+      - name: Keep results including partial measurements on failure
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: CrossDuel-Minerva
+          path: report/
+          retention-days: 14
+          if-no-files-found: warn
