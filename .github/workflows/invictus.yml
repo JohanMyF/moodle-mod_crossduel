@@ -1,4 +1,4 @@
-name: CrossDuel - Operation Invictus
+name: CrossDuel - Operation Invictus v2
 on:
   push:
     branches: [qa-0.3]
