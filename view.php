@@ -560,7 +560,6 @@ $completion = new completion_info($course);
     'hasinvitedreceived' => false,
     'hasactive' => false,
     'hascompleted' => false,
-    'hascollapsiblecontent' => true,
     'sesskey' => sesskey(),
     'actionurl' => $PAGE->url->out(false),
     'acceptlabel' => get_string('accept', 'crossduel'),
@@ -811,8 +810,6 @@ $completion = new completion_info($course);
     'timemodified' => $currentmultiplayergame ? (int)$currentmultiplayergame->timemodified : 0,
     'lastmovetime' => $currentmultiplayergame ? (int)$currentmultiplayergame->lastmovetime : 0,
     ];
-
-    $PAGE->requires->js_call_amd('mod_crossduel/ui', 'init');
 
     $PAGE->requires->js_call_amd('mod_crossduel/poller', 'init', [
     (int)$cm->id,

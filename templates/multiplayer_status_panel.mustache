@@ -47,15 +47,16 @@
     * actionurl
 }}
 
-<div class="crossduel-multiplayer-card crossduel-collapsible-panel">
+<div class="crossduel-multiplayer-card">
     <div class="crossduel-panel-heading-row">
         <h3>{{title}}</h3>
-        {{#hascollapsiblecontent}}
-            <a href="#" class="crossduel-toggle-link">Hide details ▲</a>
-        {{/hascollapsiblecontent}}
     </div>
-
-    <div class="crossduel-collapsible-body">
+    <details class="crossduel-details">
+        <summary class="crossduel-toggle-link">
+            <span class="crossduel-show">{{#str}} showdetails, crossduel {{/str}}</span>
+            <span class="crossduel-hide">{{#str}} hidedetails, crossduel {{/str}}</span>
+        </summary>
+        <div class="crossduel-collapsible-body">
         {{#hasinvitedsent}}
             <p>{{invitationtext}}</p>
             <p class="crossduel-small-note">{{waitingtext}}</p>
@@ -159,5 +160,6 @@
                 </ul>
             {{/haspartners}}
         {{/hasnogame}}
-    </div>
+        </div>
+    </details>
 </div>

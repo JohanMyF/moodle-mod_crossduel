@@ -283,3 +283,21 @@ Styles for mod-form page
         grid-template-columns: 1fr;
     }
 }
+
+.crossduel-details > summary {
+    cursor: pointer;
+    color: #174465;
+    text-decoration: underline;
+    padding: 0.5rem 0;
+}
+.crossduel-details[open] .crossduel-show,
+.crossduel-details:not([open]) .crossduel-hide {
+    display: none;
+}
+.crossduel-shell summary:focus-visible,
+.crossduel-shell input:focus-visible,
+.crossduel-shell select:focus-visible {
+    outline: 3px solid #143958;
+    outline-offset: 3px;
+    scroll-margin-block: 6rem;
+}
