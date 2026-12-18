@@ -174,7 +174,17 @@ jobs:
                   FROM {context} WHERE path IS NULL OR path = '' OR depth < 1"));
           };
           $report['initialinvalid'] = $inspect();
+          $missing = function() use ($DB) {
+              return array_values($DB->get_records_sql("SELECT cm.id, cm.course, m.name
+                  FROM {course_modules} cm JOIN {modules} m ON m.id = cm.module
+                  LEFT JOIN {context} c ON c.instanceid = cm.id AND c.contextlevel = :level
+                  WHERE c.id IS NULL ORDER BY cm.id", ['level' => CONTEXT_MODULE]));
+          };
+          $report['missingmodules'] = $missing();
           if ($phase === 'before') {
+              foreach ($report['missingmodules'] as $module) {
+                  context_module::instance((int)$module->id);
+              }
               foreach (json_decode(file_get_contents('ids.json')) as $uid) {
                   context_user::instance($uid);
               }
@@ -182,10 +192,11 @@ jobs:
               context_module::instance((int)file_get_contents('cmid.txt'));
               context_helper::build_all_paths();
           }
+          $report['remainingmodules'] = $missing();
           $report['remaininginvalid'] = $inspect();
           $report['contexts'] = array_values($DB->get_records('context', [], 'id', 'id,contextlevel,instanceid,depth'));
           file_put_contents("evidence/contexts-$phase.json", json_encode($report, JSON_THROW_ON_ERROR));
-          if ($report['remaininginvalid']) {
+          if ($report['remaininginvalid'] || $report['remainingmodules']) {
               throw new RuntimeException('Incomplete Moodle context paths');
           }
           PHP
