@@ -186,6 +186,7 @@ jobs:
           cat > hall.py <<'PYTHON'
           import concurrent.futures as cf, csv, http.cookiejar, json, math, os, re, statistics, subprocess, threading, time
           import urllib.request as web
+          from urllib.error import HTTPError
           from urllib.parse import urlencode
           from pathlib import Path
 
@@ -248,6 +249,12 @@ jobs:
                           html=response.read()
                           if b'crossduel-shell' not in html or '/login/' in response.url:
                               status='Unexpected response'
+                  except HTTPError as e:
+                      status='HTTP '+str(e.code)
+                      # Keep only Moodle error codes, never raw pages or session details.
+                      import re
+                      codes=re.findall(r'error/(?:moodle/)?([a-zA-Z0-9_]+)',e.read().decode(errors='replace'))
+                      if codes:status+=' '+','.join(sorted(set(codes))[:3])
                   except Exception as e:
                       status=type(e).__name__
                   end=clock()
@@ -318,11 +325,35 @@ jobs:
               with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write('\n\n'.join(summary))
           if issues:raise SystemExit('Review evidence/summary.md')
           PYTHON
-          PHP_CLI_SERVER_WORKERS=8 setsid php -d opcache.enable_cli=1 -S 127.0.0.1:8090 -t moodle/public >server.log 2>&1 &
+          # Use the disposable runner only. Log diagnostics privately, never display them to clients.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('moodle/config.php')
+          if not p.exists(): p=Path('moodle/public/config.php')
+          s=p.read_text()
+          i=s.rfind('require_once')
+          if i<0: raise RuntimeError('Missing Moodle bootstrap')
+          p.write_text(s[:i]+"$CFG->debug = 32767;\n$CFG->debugdisplay = 0;\n"+s[i:])
+          PY
+          PHP_CLI_SERVER_WORKERS=8 setsid php -d log_errors=1 -d display_errors=0 -d opcache.enable_cli=1 -S 127.0.0.1:8090 -t moodle/public >server.log 2>&1 &
           server=$!
           trap 'kill -- -"$server" 2>/dev/null || true' EXIT
           curl -fsS --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:8090/login/index.php -o /dev/null
-          python3 hall.py
+          rc=0
+          python3 hall.py || rc=$?
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,os
+          lines=Path('server.log').read_text(errors='replace').splitlines()
+          keep=[]
+          for line in lines:
+              if not re.search(r'PHP (Fatal error|Warning|Parse error)|\[[45]\d\d\]:|exception|error code|debug info|deadlock|duplicate entry|lock wait|line \d+ of .+\.php',line,re.I):continue
+              if re.search(r'cookie|password|token|sesskey|authorization|sessionid|login/index.php|\b(SELECT|INSERT|DELETE|UPDATE)\b',line,re.I):continue
+              line=line.replace(os.environ['LEARNER_PASS'],'[redacted]').split('?')[0]
+              keep.append(line[:350])
+          Path('evidence/server-errors.txt').write_text('\n'.join(keep[-200:])+'\n')
+          PY
+          exit "$rc"
       - name: Save results even if a check failed
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

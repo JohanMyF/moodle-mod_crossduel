@@ -309,6 +309,21 @@ jobs:
                   const r=el.getBoundingClientRect();
                   return r.right<=1 || r.width===0 || getComputedStyle(el).visibility==='hidden';
               }),null,{timeout:6000});
+              // The details panel starts collapsing 500 ms after init. Wait for a stable layout before centring.
+              await page.waitForFunction(()=> !window.M?.util?.pending_js?.length,null,{timeout:15000});
+              await page.locator(grid).evaluate(async table=>{
+                  await new Promise(resolve=>setTimeout(resolve,1150));
+                  let stable=0, previous='';
+                  for (let n=0;n<40;n++) {
+                      const r=table.getBoundingClientRect();
+                      const position=[r.x,r.y,r.width,r.height,scrollY].join(',');
+                      stable=position===previous?stable+1:0;
+                      if(stable>=4)return;
+                      previous=position;
+                      await new Promise(resolve=>setTimeout(resolve,100));
+                  }
+                  throw Error('Crossword layout did not settle');
+              });
               await page.locator(grid).evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
               await page.waitForTimeout(350);
               const result=await page.locator(grid).evaluate(table=>{
@@ -322,6 +337,15 @@ jobs:
                       blocked:blocked.length,inside:r.left>=0 && r.right<=document.documentElement.clientWidth && r.top>=0 && r.bottom<=innerHeight};
               });
               log(label+' '+JSON.stringify(result));
+              if(result.blocked || !result.inside) {
+                  const details=await page.locator(grid).evaluate(table=>Array.from(table.querySelectorAll('td')).flatMap(td=>{
+                      const p=td.getBoundingClientRect(),hit=document.elementFromPoint(p.x+p.width/2,p.y+p.height/2);
+                      return td.contains(hit)?[]:[{row:td.parentNode.rowIndex+1,column:td.cellIndex+1,top:p.top,
+                          cover:hit?.closest('nav,header,.drawer,[role=banner]')?.outerHTML.split('>')[0].slice(0,120)||hit?.tagName}];
+                  }));
+                  fs.writeFileSync('evidence/obstruction.json',JSON.stringify(details,null,2));
+                  await page.screenshot({path:'evidence/blocked-viewport.png'});
+              }
               assert.deepEqual(result,{rows:15,columns:15,cells:225,blocked:0,inside:true},'The whole puzzle must be in view and unobstructed');
           }
           async function answer(page, direction, round) {
