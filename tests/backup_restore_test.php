@@ -173,4 +173,28 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertEquals($data->slots[0]->wordid, $move->wordid);
         $this->assertSame('CAT', $move->submittedanswer);
     }
+
+    /**
+     * Finish only the restored game and reconstruct both awards independently of the original.
+     */
+    public function test_finish_restored_game(): void {
+        global $DB;
+        $data = $this->duplicate(true);
+        $game = multiplayer_manager::get_user_current_game($data->copy->id, $data->b);
+        $this->assertNotNull($game);
+        $this->assertEquals($data->b, $game->currentturn);
+        $this->assertEquals($data->b, $game->verticalplayer);
+        $target = $data->slots[1];
+        $this->assertSame('CAR', $target->normalizedword);
+        multiplayer_manager::store_move($game, $data->slots, $data->b, $target, 'CAR', true);
+        multiplayer_manager::finalize_if_complete($game, $data->slots);
+        $this->assertSame('completed', $game->status);
+        $this->assertEquals(2, $DB->count_records('crossduel_move', ['gameid' => $game->id]));
+        foreach ([$data->a, $data->b] as $player) {
+            $this->assertEquals(80, crossduel_get_user_grade_record($data->copy, $player)->rawgrade);
+            $this->assertEquals(0, crossduel_get_user_grade_record($data->source, $player)->rawgrade);
+        }
+        $this->assertEquals(1, $DB->count_records('crossduel_move', ['gameid' => $data->game->id]));
+        $this->assertSame('active', $DB->get_field('crossduel_game', 'status', ['id' => $data->game->id]));
+    }
 }

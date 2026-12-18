@@ -15,33 +15,11 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * CrossDuel backup and restore definitions.
+ * Back up the crossword and optional learner history. Live presence is excluded.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>
  * @copyright  2026 Johan Venter
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- */
-
-/**
- * Backup task for mod_crossduel.
- *
- * This version intentionally backs up only the authored activity structure:
- * - crossduel
- * - crossduel_word
- * - crossduel_layoutslot
- *
- * It does NOT back up runtime or user/session data such as:
- * - crossduel_game
- * - crossduel_move
- * - crossduel_attempt
- * - crossduel_attempt_word
- *
- * That means a duplicated or restored activity starts as a fresh playable
- * instance, which is the safest first implementation.
- *
- * @package    mod_crossduel
- * @copyright  Your name
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 

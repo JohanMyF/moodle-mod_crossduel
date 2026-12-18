@@ -40,6 +40,15 @@ class restore_crossduel_activity_structure_step extends restore_activity_structu
         $paths[] = new restore_path_element('crossduel_word', '/activity/crossduel/words/word');
         $paths[] = new restore_path_element('crossduel_layoutslot', '/activity/crossduel/layoutslots/layoutslot');
 
+        if ($this->get_setting_value('userinfo')) {
+            $attempt = '/activity/crossduel/attempts/attempt';
+            $game = '/activity/crossduel/games/game';
+            $paths[] = new restore_path_element('crossduel_attempt', $attempt);
+            $paths[] = new restore_path_element('crossduel_answer', $attempt . '/answers/answer');
+            $paths[] = new restore_path_element('crossduel_game', $game);
+            $paths[] = new restore_path_element('crossduel_move', $game . '/moves/move');
+        }
+
         return $this->prepare_activity_structure($paths);
     }
 
@@ -101,10 +110,100 @@ class restore_crossduel_activity_structure_step extends restore_activity_structu
         $oldid = $data->id;
 
         $data->crossduelid = $this->get_new_parentid('crossduel');
-        $data->wordid = $this->get_mappingid('crossduel_word', $data->wordid);
+        $data->wordid = $this->crossduel_reference('crossduel_word', (int)$data->wordid);
 
         $newitemid = $DB->insert_record('crossduel_layoutslot', $data);
         $this->set_mapping('crossduel_layoutslot', $oldid, $newitemid);
+    }
+
+    /**
+     * Resolve a required reference without reusing identifiers from the source site.
+     *
+     * @param string $type Mapping name.
+     * @param int $oldid Original identifier.
+     * @return int
+     */
+    private function crossduel_reference(string $type, int $oldid): int {
+        $newid = $this->get_mappingid($type, $oldid);
+        if (!$newid) {
+            throw new restore_step_exception('crossduel_missing_mapping', $type);
+        }
+        return (int)$newid;
+    }
+
+    /**
+     * Restore a solo attempt for its mapped learner.
+     *
+     * @param array $data Attempt fields.
+     */
+    protected function process_crossduel_attempt($data): void {
+        global $DB;
+        $record = (object)$data;
+        $oldid = $record->id;
+        unset($record->id);
+        $record->crossduelid = $this->get_new_parentid('crossduel');
+        $record->userid = $this->crossduel_reference('user', (int)$record->userid);
+        $newid = $DB->insert_record('crossduel_attempt', $record);
+        $this->set_mapping('crossduel_attempt', $oldid, $newid);
+    }
+
+    /**
+     * Link a saved response to the restored attempt and word.
+     *
+     * @param array $data Response fields.
+     */
+    protected function process_crossduel_answer($data): void {
+        global $DB;
+        $record = (object)$data;
+        unset($record->id);
+        $record->attemptid = $this->get_new_parentid('crossduel_attempt');
+        $record->wordid = $this->crossduel_reference('crossduel_word', (int)$record->wordid);
+        $DB->insert_record('crossduel_attempt_word', $record);
+    }
+
+    /**
+     * Restore a partnership, including the solved word ids embedded in JSON.
+     *
+     * @param array $data Game fields.
+     */
+    protected function process_crossduel_game($data): void {
+        global $DB;
+        $record = (object)$data;
+        $oldid = $record->id;
+        unset($record->id);
+        $record->crossduelid = $this->get_new_parentid('crossduel');
+        foreach (['playera', 'playerb', 'horizontalplayer', 'verticalplayer', 'currentturn', 'lastplayer'] as $field) {
+            $id = (int)$record->$field;
+            $record->$field = $id ? $this->crossduel_reference('user', $id) : 0;
+        }
+
+        $solved = json_decode($record->solvedwordsjson ?: '[]', true, 512, JSON_THROW_ON_ERROR);
+        if (!is_array($solved)) {
+            throw new restore_step_exception('crossduel_invalid_solved_words');
+        }
+        $mapped = [];
+        foreach ($solved as $wordid) {
+            $mapped[] = $this->crossduel_reference('crossduel_word', (int)$wordid);
+        }
+        sort($mapped, SORT_NUMERIC);
+        $record->solvedwordsjson = json_encode($mapped, JSON_THROW_ON_ERROR);
+        $newid = $DB->insert_record('crossduel_game', $record);
+        $this->set_mapping('crossduel_game', $oldid, $newid);
+    }
+
+    /**
+     * Restore one move under its new game.
+     *
+     * @param array $data Move fields.
+     */
+    protected function process_crossduel_move($data): void {
+        global $DB;
+        $record = (object)$data;
+        unset($record->id);
+        $record->gameid = $this->get_new_parentid('crossduel_game');
+        $record->userid = $this->crossduel_reference('user', (int)$record->userid);
+        $record->wordid = $this->crossduel_reference('crossduel_word', (int)$record->wordid);
+        $DB->insert_record('crossduel_move', $record);
     }
 
     /**
