@@ -1,4 +1,4 @@
-name: CrossDuel live multiplayer
+name: CrossDuel live multiplayer - 20 clues
 on:
   push:
     branches: [qa-0.3]
@@ -131,19 +131,35 @@ jobs:
               }
               echo "Verified synthetic account for $name.\n";
               $manual->enrol_user($instance, $id, $role);
+              set_user_preference('drawer-open-index', 0, $id);
           }
           $cm = add_moduleinfo((object)[
               'course' => $course->id, 'modulename' => 'crossduel',
               'module' => $DB->get_field('modules', 'id', ['name' => 'crossduel'], MUST_EXIST),
               'section' => 0, 'visible' => 1, 'groupmode' => 0, 'groupingid' => 0,
-              'name' => 'Animal groups', 'intro' => 'Take turns.', 'introformat' => FORMAT_HTML,
-              'wordlist' => "CAT|Feline pet\nCAR|Road vehicle", 'grade' => 80, 'passpercentage' => 75, 'revealpercent' => 10,
+              'name' => 'Animal crossword - 20 clues', 'intro' => 'Take turns.', 'introformat' => FORMAT_HTML,
+              'wordlist' => "EAGLE|Bird of prey with a hooked beak and powerful talons\nWHALE|Marine mammal that breathes through a blowhole\nGECKO|Small lizard known for climbing smooth walls\nOTTER|Playful aquatic mammal that often eats shellfish\nRAVEN|Large black bird associated with a poem by Edgar Allan Poe\nBISON|Shaggy wild cattle of the North American plains\nKOALA|Australian marsupial that feeds mainly on eucalyptus leaves\nHORSE|Hoofed animal ridden by a jockey\nGOOSE|Waterbird whose young are called goslings\nHYENA|African carnivore with powerful jaws and a distinctive laughing call\nCAMEL|Desert mammal that stores fat in its humps\nSNAKE|Legless reptile with a forked tongue\nLAMB|Young sheep\nKIWI|Flightless New Zealand bird with nostrils near the tip of its bill\nFOAL|Young member of the horse family\nCRAB|Ten-legged crustacean famous for walking sideways\nMINK|Semi-aquatic relative of the weasel prized for its fur\nWOLF|Wild canine that hunts in packs and howls\nCARP|Freshwater fish whose ornamental varieties include koi\nLYNX|Wild cat with tufted ears and a short tail", 'grade' => 80, 'passpercentage' => 75, 'revealpercent' => 10,
           ], $course);
           require_once($CFG->dirroot . '/mod/crossduel/lib.php');
           require_once($CFG->dirroot . '/mod/crossduel/locallib.php');
           $activity = $DB->get_record('crossduel', ['id'=>$cm->instance], '*', MUST_EXIST);
           $entries = crossduel_preview_parse_wordlist($activity->wordlist);
-          crossduel_preview_save_approved_layout($activity, crossduel_generate_draft_layout($entries));
+          $draft = crossduel_generate_draft_layout($entries);
+          if (count($draft['placed']) !== 20 || $draft['skipped']) {
+              throw new RuntimeException('The generator must place all 20 words.');
+          }
+          crossduel_preview_save_approved_layout($activity, $draft);
+          $rows = \mod_crossduel\local\puzzle_manager::get_approved_layout_rows($activity->id);
+          $plan = [];
+          foreach ($rows as $row) {
+              $plan[$row->wordid] = ['word'=>$row->normalizedword,'direction'=>$row->direction,'clue'=>$row->cluetext];
+          }
+          $counts = array_count_values(array_column($plan,'direction'));
+          if (count($plan)!==20 || ($counts['H']??0)!==10 || ($counts['V']??0)!==10) {
+              throw new RuntimeException('Expected ten Across and ten Down.');
+          }
+          file_put_contents('plan.json', json_encode($plan, JSON_THROW_ON_ERROR));
+          file_put_contents('evidence/layout.json', json_encode($draft['placed'], JSON_PRETTY_PRINT));
           file_put_contents('evidence/revision.txt', getenv('GITHUB_SHA'));
           file_put_contents(__DIR__ . '/courseid.txt', (string)$course->id);
           file_put_contents(__DIR__ . '/cmid.txt', (string)$cm->coursemodule);
@@ -175,7 +191,7 @@ jobs:
           async function login(engine, username) {
               const browser = await engine.launch();
               engines.push(browser);
-              const page = await browser.newPage({viewport: {width: 1360, height: 940}});
+              const page = await browser.newPage({viewport: {width: 1440, height: 1050}});
               pages.push([username, page]);
               page.setDefaultTimeout(30000);
               page.on('pageerror', e => log(username + ' JS error: ' + e.message));
@@ -246,6 +262,9 @@ jobs:
           const shell = '.crossduel-shell';
           const submit = 'input[name="submitmultiplayeranswer"]';
           async function capture(page, label) {
+              await clearBoard(page,label+' screenshot');
+              await page.locator(grid).screenshot({path:'evidence/'+label+'-board.png'});
+              await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
               await page.screenshot({path:'evidence/'+label+'.png',fullPage:true});
               try {
                   await page.addScriptTag({content:axe.source});
@@ -275,20 +294,59 @@ jobs:
               await control.press('Enter');
               log(label+' action sent by keyboard');
           }
-          async function answer(page, word, label) {
+          const plan = JSON.parse(fs.readFileSync('plan.json','utf8'));
+          const grid = '.crossduel-grid';
+          async function clearBoard(page,label) {
+              await page.locator(grid).waitFor({state:'visible'});
+              await page.waitForLoadState('load');
+              await page.evaluate(()=>document.fonts.ready);
+              const open = page.locator('#theme_boost-drawers-courseindex.show, .drawer.drawer-left.show, .drawer.drawer-left[data-state="open"]').first();
+              if (await open.count()) {
+                  await open.locator('[data-action="closedrawer"], button.btn-close, button[aria-label*="Close"]').first().click({timeout:5000});
+                  log(label+' closed course drawer with Moodle control');
+              }
+              await page.waitForFunction(()=> Array.from(document.querySelectorAll('#theme_boost-drawers-courseindex,.drawer.drawer-left')).every(el=>{
+                  const r=el.getBoundingClientRect();
+                  return r.right<=1 || r.width===0 || getComputedStyle(el).visibility==='hidden';
+              }),null,{timeout:6000});
+              await page.locator(grid).evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+              await page.waitForTimeout(350);
+              const result=await page.locator(grid).evaluate(table=>{
+                  const r=table.getBoundingClientRect();
+                  const cells=Array.from(table.querySelectorAll('td'));
+                  const blocked=cells.filter(td=>{
+                      const p=td.getBoundingClientRect();
+                      return !td.contains(document.elementFromPoint(p.x+p.width/2,p.y+p.height/2));
+                  });
+                  return {rows:table.rows.length,columns:table.rows[0].cells.length,cells:cells.length,
+                      blocked:blocked.length,inside:r.left>=0 && r.right<=document.documentElement.clientWidth && r.top>=0 && r.bottom<=innerHeight};
+              });
+              log(label+' '+JSON.stringify(result));
+              assert.deepEqual(result,{rows:15,columns:15,cells:225,blocked:0,inside:true},'The whole puzzle must be in view and unobstructed');
+          }
+          async function answer(page, direction, round) {
               const form = page.locator('form').filter({has:page.locator(submit)});
-              await form.waitFor({state:'visible',timeout:25000});
+              await form.waitFor({state:'visible',timeout:30000});
+              const label = String(2*round+(direction==='H'?3:4)).padStart(2,'0')+'-'+(direction==='H'?'charlie-across':'johnny-down');
+              await clearBoard(page,label);
               const options = form.locator('select[name=wordid] option:enabled');
-              assert.equal(await options.count(),1,'Expected one playable clue');
-              await form.locator('select').selectOption(await options.first().getAttribute('value'));
-              await capture(page,label);
+              assert.equal(await options.count(),10-round,'Unexpected number of playable clues for '+label);
+              const option=options.first();
+              const id=await option.getAttribute('value');
+              const entry=plan[id];
+              assert.equal(entry.direction,direction);
+              assert.ok((await option.innerText()).includes(entry.clue),'Unexpected clue text');
+              await form.locator('select').selectOption(id);
+              if([0,4,9].includes(round)) await capture(page,label);
               const input = form.locator('input[name=useranswer]');
               await input.focus();
-              await page.keyboard.type(word);
+              await page.keyboard.type(entry.word);
               await page.keyboard.press('Tab');
               assert.ok(await form.locator(submit).evaluate(el=>document.activeElement===el),'Tab did not reach Submit');
-              await page.keyboard.press('Enter');
-              log(label+' submitted by keyboard');
+              await Promise.all([page.waitForRequest(req=>req.method()==='POST' && req.url().includes('/mod/crossduel/view.php')),
+                  page.keyboard.press('Enter')]);
+              await form.waitFor({state:'hidden',timeout:25000});
+              log(label+' submitted clue '+id+' by keyboard');
           }
           (async()=>{
               try {
@@ -299,15 +357,17 @@ jobs:
                       page.on('console',msg=>{if(msg.type()==='error' && /crossduel/i.test(msg.text())) faults.push(name+' '+msg.text().slice(0,250));});
                   }
                   await j.goto(game);
-                  await j.locator(shell).waitFor();
+                  await clearBoard(j,'Johnny opens crossword');
                   await c.goto(game);
                   await panelAction(c,'inviteplayer','01-charlie-invites');
                   await panelAction(j,'acceptinvite','02-johnny-accepts');
-                  await answer(c,'CAT','03-charlie-across');
-                  await answer(j,'CAR','04-johnny-down');
+                  for (let round=0;round<10;round++) {
+                      await answer(c,'H',round);
+                      await answer(j,'V',round);
+                  }
                   for(const [name,page] of pages){
                       await page.locator('.crossduel-complete-card').first().waitFor({state:'visible',timeout:25000});
-                      await capture(page,'05-completed-'+name);
+                      await capture(page,'23-completed-'+name);
                   }
                   log('PASS both browsers reached completion without manual refresh');
                   if(faults.length)throw Error('Browser errors: '+faults.join(' | '));
@@ -342,13 +402,30 @@ jobs:
               $id = $DB->get_field('user','id',['username'=>$name],MUST_EXIST);
               $results[$name] = (float)$DB->get_field('grade_grades','rawgrade',['itemid'=>$item,'userid'=>$id]);
           }
+          $moves = array_values($DB->get_records('crossduel_move',['gameid'=>$game->id],'id ASC'));
+          $results['distinctwords'] = count(array_unique(array_column($moves,'wordid')));
+          $results['solved'] = count(\mod_crossduel\local\multiplayer_manager::get_solved_word_ids($game));
+          $results['charlieMoves'] = 0;
+          $results['johnnyMoves'] = 0;
+          $results['alternating'] = true;
+          $players = [];
+          foreach (['charlie','johnny'] as $username) {
+              $players[] = (int)$DB->get_field('user','id',['username'=>$username],MUST_EXIST);
+          }
+          foreach ($moves as $i=>$move) {
+              if ((int)$move->userid === $players[0]) { $results['charlieMoves']++; }
+              if ((int)$move->userid === $players[1]) { $results['johnnyMoves']++; }
+              if ((int)$move->userid !== $players[$i%2] || $move->direction !== ($i%2 ? 'V' : 'H')) {
+                  $results['alternating'] = false;
+              }
+          }
           echo json_encode($results,JSON_PRETTY_PRINT)."\n";
-          if(array_values($results)!==['completed',2,2,80.0,80.0]){throw new RuntimeException('Check game, moves and grades');}
+          if(array_values($results)!==['completed',20,20,80.0,80.0,20,20,10,10,true]){throw new RuntimeException('Check game, moves and grades');}
           PHP
           php grades.php | tee evidence/grades.txt
       - name: Check accessibility scan results
         run: |
-          node -e "const a=require('./evidence/accessibility.json'); if(a.length!==6 || a.some(s=>s.error || s.violations.length))process.exit(1)"
+          node -e "const a=require('./evidence/accessibility.json'); if(a.length!==10 || a.some(s=>s.error || s.violations.length))process.exit(1)"
       - name: Keep screenshots and diagnostics
         if: always()
         uses: actions/upload-artifact@v7
