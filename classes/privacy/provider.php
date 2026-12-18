@@ -389,7 +389,7 @@ class provider implements
             return;
         }
 
-        self::delete_user_data_in_activities(array_values($contexttocrossduel), (int)$userid);
+        self::erase_participants(array_values($contexttocrossduel), [(int)$userid]);
     }
 
     /**
@@ -457,8 +457,6 @@ class provider implements
      * @return void
      */
     public static function delete_data_for_users(approved_userlist $userlist): void {
-        global $DB;
-
         $context = $userlist->get_context();
         $crossduelid = self::get_crossduelid_from_context($context);
         if (!$crossduelid) {
@@ -470,234 +468,74 @@ class provider implements
             return;
         }
 
-        [$uinsql, $uparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
-
-        $attempts = $DB->get_records_select(
-            'crossduel_attempt',
-            "crossduelid = :crossduelid AND userid $uinsql",
-            ['crossduelid' => $crossduelid] + $uparams
-        );
-
-        if ($attempts) {
-            $attemptids = array_keys($attempts);
-            [$ainsql, $aparams] = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
-            $DB->delete_records_select('crossduel_attempt_word', "attemptid $ainsql", $aparams);
-        }
-
-        $DB->delete_records_select(
-            'crossduel_attempt',
-            "crossduelid = :crossduelid AND userid $uinsql",
-            ['crossduelid' => $crossduelid] + $uparams
-        );
-
-        $games = $DB->get_records_select(
-            'crossduel_game',
-            "crossduelid = :crossduelid AND (playera $uinsql OR playerb $uinsql)",
-            ['crossduelid' => $crossduelid] + $uparams
-        );
-
-        if ($games) {
-            $gameids = array_keys($games);
-            [$ginsql, $gparams] = $DB->get_in_or_equal($gameids, SQL_PARAMS_NAMED);
-            [$muinsql, $muparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
-
-            $DB->delete_records_select(
-                'crossduel_move',
-                "gameid $ginsql AND userid $muinsql",
-                $gparams + $muparams
-            );
-
-            foreach ($games as $game) {
-                if (in_array((int)$game->playera, $userids, true)) {
-                    $game->playera = 0;
-                }
-                if (in_array((int)$game->playerb, $userids, true)) {
-                    $game->playerb = 0;
-                }
-                if (in_array((int)$game->horizontalplayer, $userids, true)) {
-                    $game->horizontalplayer = 0;
-                }
-                if (in_array((int)$game->verticalplayer, $userids, true)) {
-                    $game->verticalplayer = 0;
-                }
-                if (in_array((int)$game->currentturn, $userids, true)) {
-                    $game->currentturn = 0;
-                }
-                if (in_array((int)$game->lastplayer, $userids, true)) {
-                    $game->lastplayer = 0;
-                }
-
-                $game->timemodified = time();
-                $DB->update_record('crossduel_game', $game);
-            }
-        }
-
-        $DB->delete_records_select(
-            'crossduel_presence',
-            "crossduelid = :crossduelid AND userid $uinsql",
-            ['crossduelid' => $crossduelid] + $uparams
-        );
+        self::erase_participants([$crossduelid], $userids);
     }
 
     /**
-     * Delete one user's data across multiple Cross Duel activities.
+     * Erase approved users' records within the selected activities as one transaction.
      *
-     * Shared game rows are anonymised rather than deleted.
-     *
-     * @param array $crossduelids
-     * @param int $userid
-     * @return void
+     * @param int[] $activities Approved CrossDuel instance ids.
+     * @param int[] $users Approved user ids.
      */
-    protected static function delete_user_data_in_activities(array $crossduelids, int $userid): void {
+    private static function erase_participants(array $activities, array $users): void {
         global $DB;
 
-        $crossduelids = array_values(array_unique(array_map('intval', $crossduelids)));
-        if (empty($crossduelids)) {
+        $activities = array_unique(array_filter(array_map('intval', $activities)));
+        $users = array_unique(array_filter(array_map('intval', $users)));
+        if (!$activities || !$users) {
             return;
         }
 
-        [$cinsql, $cparams] = $DB->get_in_or_equal($crossduelids, SQL_PARAMS_NAMED);
+        [$activitysql, $activityparams] = $DB->get_in_or_equal(array_values($activities), SQL_PARAMS_NAMED, 'activity');
+        [$usersql, $userparams] = $DB->get_in_or_equal(array_values($users), SQL_PARAMS_NAMED, 'learner');
+        [$othersql, $otherparams] = $DB->get_in_or_equal(array_values($users), SQL_PARAMS_NAMED, 'partner');
+        $scope = "crossduelid $activitysql AND userid $usersql";
+        $params = $activityparams + $userparams;
 
-        $attempts = $DB->get_records_select(
-            'crossduel_attempt',
-            "crossduelid $cinsql AND userid = :userid",
-            $cparams + ['userid' => $userid]
-        );
-
-        if ($attempts) {
-            $attemptids = array_keys($attempts);
-            [$ainsql, $aparams] = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
-
-            $DB->delete_records_select('crossduel_attempt_word', "attemptid $ainsql", $aparams);
+        $transaction = $DB->start_delegated_transaction();
+        $attemptids = $DB->get_fieldset_select('crossduel_attempt', 'id', $scope, $params);
+        if ($attemptids) {
+            $DB->delete_records_list('crossduel_attempt_word', 'attemptid', $attemptids);
         }
-
-        $DB->delete_records_select(
-            'crossduel_attempt',
-            "crossduelid $cinsql AND userid = :userid",
-            $cparams + ['userid' => $userid]
-        );
+        $DB->delete_records_select('crossduel_attempt', $scope, $params);
+        $DB->delete_records_select('crossduel_presence', $scope, $params);
 
         $games = $DB->get_records_select(
             'crossduel_game',
-            "crossduelid $cinsql AND (playera = :userid1 OR playerb = :userid2)",
-            $cparams + ['userid1' => $userid, 'userid2' => $userid]
+            "crossduelid $activitysql AND (playera $usersql OR playerb $othersql)",
+            $params + $otherparams
         );
-
         if ($games) {
-            $gameids = array_keys($games);
-            [$ginsql, $gparams] = $DB->get_in_or_equal($gameids, SQL_PARAMS_NAMED);
-
-            $DB->delete_records_select(
-                'crossduel_move',
-                "gameid $ginsql AND userid = :userid",
-                $gparams + ['userid' => $userid]
-            );
-
+            [$gamesql, $gameparams] = $DB->get_in_or_equal(array_keys($games), SQL_PARAMS_NAMED, 'game');
+            $DB->delete_records_select('crossduel_move', "gameid $gamesql AND userid $usersql", $gameparams + $userparams);
+            $removed = array_fill_keys($users, true);
             foreach ($games as $game) {
-                if ((int)$game->playera === $userid) {
-                    $game->playera = 0;
-                }
-                if ((int)$game->playerb === $userid) {
-                    $game->playerb = 0;
-                }
-                if ((int)$game->horizontalplayer === $userid) {
-                    $game->horizontalplayer = 0;
-                }
-                if ((int)$game->verticalplayer === $userid) {
-                    $game->verticalplayer = 0;
-                }
-                if ((int)$game->currentturn === $userid) {
-                    $game->currentturn = 0;
-                }
-                if ((int)$game->lastplayer === $userid) {
-                    $game->lastplayer = 0;
-                }
-
-                $game->timemodified = time();
-                $DB->update_record('crossduel_game', $game);
+                self::remove_participants($game, $removed);
             }
         }
-
-        $DB->delete_records_select(
-            'crossduel_presence',
-            "crossduelid $cinsql AND userid = :userid",
-            $cparams + ['userid' => $userid]
-        );
+        $transaction->allow_commit();
     }
 
     /**
-     * Delete one user's data inside one Cross Duel activity.
+     * Release a partner from an unfinished game without changing a completed award.
      *
-     * Shared game rows are anonymised rather than deleted.
-     *
-     * @param int $crossduelid
-     * @param int $userid
-     * @return void
+     * @param \stdClass $game Affected game.
+     * @param array $removed Set of erased user ids.
      */
-    protected static function delete_user_data_in_activity(int $crossduelid, int $userid): void {
+    private static function remove_participants(\stdClass $game, array $removed): void {
         global $DB;
 
-        $attempts = $DB->get_records('crossduel_attempt', [
-            'crossduelid' => $crossduelid,
-            'userid' => $userid,
-        ]);
-
-        if ($attempts) {
-            $attemptids = array_keys($attempts);
-            [$insql, $params] = $DB->get_in_or_equal($attemptids);
-            $DB->delete_records_select('crossduel_attempt_word', "attemptid $insql", $params);
-        }
-
-        $DB->delete_records('crossduel_attempt', [
-            'crossduelid' => $crossduelid,
-            'userid' => $userid,
-        ]);
-
-        $games = $DB->get_records_select(
-            'crossduel_game',
-            'crossduelid = :crossduelid AND (playera = :userid1 OR playerb = :userid2)',
-            [
-                'crossduelid' => $crossduelid,
-                'userid1' => $userid,
-                'userid2' => $userid,
-            ]
-        );
-
-        if ($games) {
-            $gameids = array_keys($games);
-            [$insql, $params] = $DB->get_in_or_equal($gameids);
-            $params['userid'] = $userid;
-            $DB->delete_records_select('crossduel_move', "gameid $insql AND userid = :userid", $params);
-
-            foreach ($games as $game) {
-                if ((int)$game->playera === $userid) {
-                    $game->playera = 0;
-                }
-                if ((int)$game->playerb === $userid) {
-                    $game->playerb = 0;
-                }
-                if ((int)$game->horizontalplayer === $userid) {
-                    $game->horizontalplayer = 0;
-                }
-                if ((int)$game->verticalplayer === $userid) {
-                    $game->verticalplayer = 0;
-                }
-                if ((int)$game->currentturn === $userid) {
-                    $game->currentturn = 0;
-                }
-                if ((int)$game->lastplayer === $userid) {
-                    $game->lastplayer = 0;
-                }
-
-                $game->timemodified = time();
-                $DB->update_record('crossduel_game', $game);
+        $changes = (object)['id' => $game->id, 'timemodified' => time()];
+        foreach (['playera', 'playerb', 'horizontalplayer', 'verticalplayer', 'currentturn', 'lastplayer'] as $field) {
+            if (isset($removed[(int)$game->$field])) {
+                $changes->$field = 0;
             }
         }
-
-        $DB->delete_records('crossduel_presence', [
-            'crossduelid' => $crossduelid,
-            'userid' => $userid,
-        ]);
+        if (in_array($game->status, ['invited', 'active'], true)) {
+            $changes->status = 'cancelled';
+            $changes->currentturn = 0;
+        }
+        $DB->update_record('crossduel_game', $changes);
     }
 
     /**

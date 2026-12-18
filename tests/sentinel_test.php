@@ -199,4 +199,60 @@ final class sentinel_test extends \advanced_testcase {
         $this->assertEquals(2, $DB->count_records('crossduel_move', ['gameid' => $data->two->gameid]));
         $this->assertEquals(0, $DB->count_records('crossduel_presence', ['crossduelid' => $data->one->id]));
     }
+
+    /**
+     * Removing only the second player in bulk preserves the first player's answer.
+     */
+    public function test_bulk_one_partner(): void {
+        global $DB;
+        $data = $this->scenario();
+        $scope = new approved_userlist($data->one->context, 'mod_crossduel', [$data->partner->id]);
+        provider::delete_data_for_users($scope);
+        $game = $DB->get_record('crossduel_game', ['id' => $data->one->gameid], '*', MUST_EXIST);
+        $this->assertEquals($data->first->id, $game->playera);
+        $this->assertEquals(0, $game->playerb);
+        $this->assertEquals(0, $game->verticalplayer);
+        $this->assertEquals(0, $game->lastplayer);
+        $this->assertEquals(0, $game->currentturn);
+        $this->assertFalse(multiplayer_manager::user_is_busy($data->one->id, $data->first->id));
+        $this->assertEquals('FIRSTone', $DB->get_field('crossduel_move', 'submittedanswer', ['gameid' => $game->id], MUST_EXIST));
+        $this->assertEquals(2, $DB->count_records('crossduel_move', ['gameid' => $data->two->gameid]));
+        provider::delete_data_for_users($scope);
+        $this->assertEquals(1, $DB->count_records('crossduel_move', ['gameid' => $game->id]));
+    }
+
+    /**
+     * A pending invitation must stop blocking the surviving learner.
+     */
+    public function test_pending_erasure(): void {
+        global $DB;
+        $data = $this->scenario();
+        $game = $DB->get_record('crossduel_game', ['id' => $data->one->gameid], '*', MUST_EXIST);
+        $DB->set_field('crossduel_game', 'status', 'cancelled', ['id' => $game->id]);
+        $activity = $DB->get_record('crossduel', ['id' => $data->one->id], '*', MUST_EXIST);
+        multiplayer_manager::create_invitation($activity, $data->first->id, $data->partner->id);
+        $this->assertCount(1, multiplayer_manager::get_incoming_invites($activity->id, $data->partner->id));
+        provider::delete_data_for_user($data->scope);
+        $this->assertEmpty(multiplayer_manager::get_incoming_invites($activity->id, $data->partner->id));
+        $this->assertFalse(multiplayer_manager::user_is_busy($activity->id, $data->partner->id));
+    }
+
+    /**
+     * A completed partnership still contributes to the remaining learner's recalculated grade.
+     */
+    public function test_erasure_preserves_award(): void {
+        global $DB;
+        $data = $this->scenario();
+        $activity = $DB->get_record('crossduel', ['id' => $data->one->id], '*', MUST_EXIST);
+        $rows = array_values(\mod_crossduel\local\puzzle_manager::get_approved_layout_rows($activity->id));
+        $game = multiplayer_manager::get_user_current_game($activity->id, $data->first->id);
+        multiplayer_manager::store_move($game, $rows, $data->first->id, $rows[0], 'CAT', true);
+        multiplayer_manager::store_move($game, $rows, $data->partner->id, $rows[1], 'CAR', true);
+        multiplayer_manager::finalize_if_complete($game, $rows);
+        $this->assertSame('completed', $game->status);
+        provider::delete_data_for_user($data->scope);
+        $this->assertSame('completed', $DB->get_field('crossduel_game', 'status', ['id' => $game->id]));
+        $this->assertEquals(80, crossduel_get_user_grade_record($activity, $data->partner->id)->rawgrade);
+        $this->assertEquals(2, $DB->count_records('crossduel_move', ['gameid' => $game->id]));
+    }
 }
