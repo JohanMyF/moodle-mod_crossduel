@@ -1,0 +1,564 @@
+name: CrossDuel - Operation Invictus
+on:
+  push:
+    branches: [qa-0.3]
+    paths:
+      - '.github/workflows/invictus.yml'
+      - 'amd/**'
+      - 'templates/**'
+      - 'styles.css'
+      - 'view.php'
+      - 'classes/external/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Charlie in Chromium and Johnny in Firefox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: testroot
+          MARIADB_DATABASE: moodle
+          MARIADB_USER: moodle
+          MARIADB_PASSWORD: disposable
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: plugin
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: moodle/moodle
+          ref: MOODLE_502_STABLE
+          path: moodle
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, dom, gd, iconv, intl, mbstring, mysqli, simplexml, soap, sodium, xml, xmlreader, xmlwriter, zip, exif
+          ini-values: max_input_vars=5000, memory_limit=512M
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install the two browser engines
+        run: |
+          npm install --no-audit --no-fund playwright@1.56.1 axe-core@4.10.3
+          npx playwright install --with-deps chromium firefox
+      - name: Set and verify UTF-8 on the disposable Moodle database
+        env:
+          DB_CONTAINER: ${{ job.services.mariadb.id }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          db() {
+            docker exec -e MYSQL_PWD=disposable "$DB_CONTAINER" mariadb -umoodle --batch --skip-column-names moodle -e "$1"
+          }
+          settings="SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()"
+          echo "Before: $(db "$settings")" | tee evidence/database.txt
+          db "ALTER DATABASE moodle CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+          after=$(db "$settings")
+          echo "After: $after" | tee -a evidence/database.txt
+          [[ "$after" == $'utf8mb4\tutf8mb4_unicode_ci' ]]
+      - name: Install an isolated Moodle 5.2 site with this plugin
+        working-directory: moodle
+        run: |
+          mkdir -p public/mod/crossduel
+          rsync -a --exclude='.git' --exclude='.github' ../plugin/ public/mod/crossduel/
+          composer install --no-dev --no-interaction --prefer-dist --no-progress
+          installer=admin/cli/install.php
+          if [ ! -f "$installer" ]; then installer=public/admin/cli/install.php; fi
+          php "$installer" --non-interactive --agree-license --lang=en \
+            --wwwroot=http://127.0.0.1:8090 --dataroot="$RUNNER_TEMP/site-data" \
+            --dbtype=mariadb --dbhost=127.0.0.1 --dbname=moodle --dbuser=moodle --dbpass=disposable \
+            --fullname="CrossDuel laboratory" --shortname=Lab --adminuser=admin \
+            --adminpass="Aa1!$(openssl rand -hex 18)" --adminemail=admin@example.com
+      - name: Prepare two enrolled learners and an approved crossword
+        run: |
+          pass="Aa1!$(openssl rand -hex 15)"
+          echo "::add-mask::$pass"
+          echo "LEARNER_PASS=$pass" >> "$GITHUB_ENV"
+          export LEARNER_PASS="$pass"
+          cat > fixture.php <<'PHP'
+          <?php
+          define('CLI_SCRIPT', true);
+          require __DIR__ . '/moodle/public/config.php';
+          require_once($CFG->dirroot . '/course/lib.php');
+          require_once($CFG->dirroot . '/course/modlib.php');
+          require_once($CFG->dirroot . '/user/lib.php');
+          \core\session\manager::set_user(get_admin());
+          set_config('enabled', 0, 'tool_usertours');
+          set_config('noemailever', 1);
+          $course = create_course((object)[
+              'fullname' => 'Animal science', 'shortname' => 'C1', 'category' => 1,
+              'visible' => 1, 'format' => 'topics',
+          ]);
+          $manual = enrol_get_plugin('manual');
+          $instance = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+          $role = $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+          $learnerpass = getenv('LEARNER_PASS');
+          if (!$learnerpass) {
+              throw new RuntimeException('Missing temporary learner password.');
+          }
+          foreach (['charlie' => 'Learner', 'johnny' => 'Learner'] as $name => $surname) {
+              $id = user_create_user((object)[
+                  'username' => $name, 'firstname' => ucfirst($name), 'lastname' => $surname,
+                  'email' => $name . '@example.com', 'confirmed' => 1, 'auth' => 'manual',
+                  'mnethostid' => $CFG->mnet_localhost_id, 'password' => $learnerpass,
+              ], true);
+              $user = $DB->get_record('user', ['id' => $id], '*', MUST_EXIST);
+              if (!$user->confirmed || $user->suspended || $user->auth !== 'manual') {
+                  throw new RuntimeException("Unexpected account settings for $name.");
+              }
+              if (!validate_internal_user_password($user, $learnerpass)) {
+                  echo "Initial password was not set correctly for $name. Setting via Moodle's manual auth plugin.\n";
+                  get_auth_plugin('manual')->user_update_password($user, $learnerpass);
+                  $user = $DB->get_record('user', ['id' => $id], '*', MUST_EXIST);
+                  if (!validate_internal_user_password($user, $learnerpass)) {
+                      throw new RuntimeException("Test account setup failed for $name.");
+                  }
+              }
+              echo "Verified synthetic account for $name.\n";
+              $manual->enrol_user($instance, $id, $role);
+              set_user_preference('drawer-open-index', 0, $id);
+          }
+          $cm = add_moduleinfo((object)[
+              'course' => $course->id, 'modulename' => 'crossduel',
+              'module' => $DB->get_field('modules', 'id', ['name' => 'crossduel'], MUST_EXIST),
+              'section' => 0, 'visible' => 1, 'groupmode' => 0, 'groupingid' => 0,
+              'name' => 'Animal crossword - 20 clues', 'intro' => 'Take turns.', 'introformat' => FORMAT_HTML,
+              'wordlist' => "EAGLE|Bird of prey with a hooked beak and powerful talons\nWHALE|Marine mammal that breathes through a blowhole\nGECKO|Small lizard known for climbing smooth walls\nOTTER|Playful aquatic mammal that often eats shellfish\nRAVEN|Large black bird associated with a poem by Edgar Allan Poe\nBISON|Shaggy wild cattle of the North American plains\nKOALA|Australian marsupial that feeds mainly on eucalyptus leaves\nHORSE|Hoofed animal ridden by a jockey\nGOOSE|Waterbird whose young are called goslings\nHYENA|African carnivore with powerful jaws and a distinctive laughing call\nCAMEL|Desert mammal that stores fat in its humps\nSNAKE|Legless reptile with a forked tongue\nLAMB|Young sheep\nKIWI|Flightless New Zealand bird with nostrils near the tip of its bill\nFOAL|Young member of the horse family\nCRAB|Ten-legged crustacean famous for walking sideways\nMINK|Semi-aquatic relative of the weasel prized for its fur\nWOLF|Wild canine that hunts in packs and howls\nCARP|Freshwater fish whose ornamental varieties include koi\nLYNX|Wild cat with tufted ears and a short tail", 'grade' => 80, 'passpercentage' => 75, 'revealpercent' => 10,
+          ], $course);
+          require_once($CFG->dirroot . '/mod/crossduel/lib.php');
+          require_once($CFG->dirroot . '/mod/crossduel/locallib.php');
+          $activity = $DB->get_record('crossduel', ['id'=>$cm->instance], '*', MUST_EXIST);
+          $entries = crossduel_preview_parse_wordlist($activity->wordlist);
+          $draft = crossduel_generate_draft_layout($entries);
+          if (count($draft['placed']) !== 20 || $draft['skipped']) {
+              throw new RuntimeException('The generator must place all 20 words.');
+          }
+          crossduel_preview_save_approved_layout($activity, $draft);
+          $rows = \mod_crossduel\local\puzzle_manager::get_approved_layout_rows($activity->id);
+          $plan = [];
+          foreach ($rows as $row) {
+              $plan[$row->wordid] = ['word'=>$row->normalizedword,'direction'=>$row->direction,'clue'=>$row->cluetext];
+          }
+          $counts = array_count_values(array_column($plan,'direction'));
+          if (count($plan)!==20 || ($counts['H']??0)!==10 || ($counts['V']??0)!==10) {
+              throw new RuntimeException('Expected ten Across and ten Down.');
+          }
+          file_put_contents('plan.json', json_encode($plan, JSON_THROW_ON_ERROR));
+          file_put_contents('evidence/layout.json', json_encode($draft['placed'], JSON_PRETTY_PRINT));
+          file_put_contents('evidence/revision.txt', getenv('GITHUB_SHA'));
+          file_put_contents(__DIR__ . '/courseid.txt', (string)$course->id);
+          file_put_contents(__DIR__ . '/cmid.txt', (string)$cm->coursemodule);
+          PHP
+          php fixture.php
+      - name: Test invitation, acceptance, handover and final scores without manual refresh
+        run: |
+          mkdir -p evidence
+          php -S 127.0.0.1:8090 -t moodle/public >server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for attempt in {1..20}; do
+            if curl -fs http://127.0.0.1:8090/login/index.php -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8090/login/index.php -o /dev/null
+          cat > live.cjs <<'JS'
+          const {chromium, firefox} = require('playwright');
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          const base = 'http://127.0.0.1:8090';
+          const game = base + '/mod/crossduel/view.php?id=' + fs.readFileSync('cmid.txt', 'utf8').trim();
+          const engines = [], pages = [];
+          const log = message => {
+              message = message.replaceAll(process.env.LEARNER_PASS, '[masked]');
+              console.log(message);
+              fs.appendFileSync('evidence/run.txt', message + '\n');
+          };
+          async function login(engine, username) {
+              const browser = await engine.launch();
+              engines.push(browser);
+              const page = await browser.newPage({viewport: {width: 1440, height: 1050}});
+              pages.push([username, page]);
+              page.setDefaultTimeout(30000);
+              page.on('pageerror', e => log(username + ' JS error: ' + e.message));
+              log('Opening Moodle for ' + username + ' in ' + engine.name());
+              const course = base + '/course/view.php?id=' + fs.readFileSync('courseid.txt', 'utf8').trim();
+              await page.goto(course, {waitUntil: 'load'});
+              await page.locator('#loginbtn').waitFor();
+              await page.waitForFunction(() => document.querySelector('#login input[name=logintoken]')?.value.length > 0);
+              const cookies = await page.context().cookies(base);
+              assert.ok(cookies.some(c => c.name.startsWith('MoodleSession')), 'Moodle session cookie missing');
+              log(username + ': login form and session cookie present.');
+              // Wait for the Moodle page and its JavaScript modules to finish initialising.
+              await page.waitForLoadState('networkidle', {timeout: 10000}).catch(() => log('Page still has background traffic'));
+              await page.waitForFunction(() => !window.M?.util?.pending_js?.length);
+              const loginForm = page.locator('form#login');
+              const user = loginForm.locator('input[name="username"]:visible');
+              const password = loginForm.locator('input[name="password"]:visible');
+              await user.fill(username);
+              await user.press('Tab');
+              await password.focus();
+              await password.fill('');
+              // Use keyboard events, without logging typed characters or request bodies.
+              for (const character of process.env.LEARNER_PASS) {
+                  await page.keyboard.type(character, {delay: 45});
+              }
+              await password.press('Tab');
+              const check = await loginForm.evaluate((form, expected) => {
+                  const data = new FormData(form);
+                  const values = data.getAll('password');
+                  return {
+                      correctUser: data.get('username') === expected.name,
+                      count: values.length,
+                      correctValue: values.length === 1 && values[0] === expected.value,
+                      tokenPresent: Boolean(data.get('logintoken'))
+                  };
+              }, {name: username, value: process.env.LEARNER_PASS});
+              assert.ok(check.correctUser, 'Form username changed during page setup');
+              assert.equal(check.count, 1, 'Expected one password entry in the form');
+              assert.ok(check.correctValue, 'Form password changed before submission');
+              assert.ok(check.tokenPresent, 'Login form token missing');
+              log(username + ': form checks passed before submission.');
+              const [submitted] = await Promise.all([
+                  page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === '/login/index.php'),
+                  page.waitForURL(url => url.pathname !== '/login/index.php' || url.searchParams.has('loginredirect'),
+                      {waitUntil: 'domcontentloaded'}),
+                  loginForm.locator('#loginbtn').click()
+              ]);
+              const contentType = submitted.headers()['content-type'] || '';
+              if (contentType.includes('application/x-www-form-urlencoded')) {
+                  const fields = new URLSearchParams(submitted.postData() || '');
+                  const values = fields.getAll('password');
+                  const state = !values.length ? 'absent' : values.length > 1 ? 'multiple' :
+                      !values[0] ? 'empty' : values[0] === process.env.LEARNER_PASS ? 'matches' : 'different';
+                  log(username + ': submitted password field status = ' + state);
+              }
+              const path = new URL(page.url()).pathname;
+              log(username + ' reached ' + path);
+              if (path.startsWith('/login/')) {
+                  const alerts = await page.locator('#loginerrormessage, .alert-danger, [role=alert], .errormessage').allInnerTexts();
+                  throw new Error(username + ' returned to login. ' + (alerts.join(' ').slice(0, 420) || 'See login screenshot.'));
+              }
+              await page.locator('#user-menu-toggle, .usermenu .dropdown-toggle').first().waitFor();
+              log(username + ' signed in using ' + engine.name());
+              return page;
+          }
+          const axe = require('axe-core');
+          const findings = [], faults = [];
+          const shell = '.crossduel-shell';
+          const submit = 'input[name="submitmultiplayeranswer"]';
+          const checks=[];
+          function record(label,check,pass,data={}) {
+              checks.push({label,check,result:pass===null?'review':pass?'pass':'fail',data});
+              fs.writeFileSync('evidence/invictus.json',JSON.stringify(checks,null,2));
+              if(pass===false)log('Finding '+label+' '+check);
+          }
+          async function reach(page,control,label) {
+              let tabs=0;
+              while(!await control.evaluate(el=>el===document.activeElement)){
+                  if(tabs++>=80)throw Error('Tab could not reach '+label+' within 80 presses');
+                  await page.keyboard.press('Tab');
+              }
+              await page.waitForTimeout(120);
+              const info=await control.evaluate(el=>{
+                  const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                  return {centreVisible:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),
+                      outline:s.outline,shadow:s.boxShadow,labels:Array.from(el.labels||[],l=>l.innerText.trim())};
+              });
+              record(label,'keyboard access and unobstructed centre',info.centreVisible,{tabs,...info});
+              if(/^(0[1-4])-/.test(label))await page.screenshot({path:'evidence/focus-'+label+'.png'});
+          }
+          async function disclosure(page,label) {
+              const toggle=page.locator('.crossduel-multiplayer-card .crossduel-toggle-link').first();
+              const body=page.locator('.crossduel-multiplayer-card .crossduel-collapsible-body').first();
+              if(!await toggle.isVisible())return;
+              const visible=await body.isVisible();
+              const text=(await toggle.innerText()).trim();
+              const state=await toggle.getAttribute('aria-expanded');
+              record(label,'details state',state===String(visible)&&!(/hide/i.test(text)&&!visible)&&!(/show/i.test(text)&&visible),{visible,text,state});
+          }
+          async function narrow(page,label) {
+              const original=page.viewportSize();
+              try {
+                  for(const width of [720,320]){
+                      await page.setViewportSize({width,height:850});
+                      await page.waitForTimeout(500);
+                      const key=label+'-'+width;
+                      const data=await page.locator(shell).evaluate(root=>{
+                          const boundary=document.documentElement.clientWidth;
+                          const controls=Array.from(root.querySelectorAll('select,input:not([type=hidden]),button,a,label,h3,.crossduel-note')).filter(el=>el.getClientRects().length);
+                          const outside=controls.filter(el=>{
+                              const r=el.getBoundingClientRect();
+                              return r.left < -1 || r.right>boundary+1;
+                          }).map(el=>el.name||el.className||el.tagName);
+                          return {boundary,outside,boardWidth:root.querySelector('table.crossduel-grid')?.scrollWidth,
+                              drawerOpen:!!document.querySelector('#theme_boost-drawers-courseindex.show,.drawer.drawer-left.show')};
+                      });
+                      record(key,'controls fit viewport with drawer closed',!data.drawerOpen&&!data.outside.length,data);
+                      await page.screenshot({path:'evidence/'+key+'.png',fullPage:true});
+                  }
+              } finally {await page.setViewportSize(original);await page.waitForTimeout(500);}
+          }
+          async function capture(page, label) {
+              await clearBoard(page,label+' screenshot');
+              fs.writeFileSync('evidence/'+label+'-tree.txt',await page.locator(shell).ariaSnapshot());
+              const structure=await page.locator(shell).evaluate(el=>({
+                  liveRegions:el.querySelectorAll('[aria-live],[role=status],[role=alert]').length,
+                  boardName:el.querySelector('table.crossduel-grid')?.getAttribute('aria-label'),
+                  caption:el.querySelector('table.crossduel-grid caption')?.textContent,
+                  focus:document.activeElement.tagName
+              }));
+              record(label,'manual review of board clues and status announcements',null,structure);
+              await page.locator(grid).screenshot({path:'evidence/'+label+'-board.png'});
+              await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+              await page.screenshot({path:'evidence/'+label+'.png',fullPage:true});
+              try {
+                  await page.addScriptTag({content:axe.source});
+                  const report = await page.evaluate(async selector => {
+                      const root = document.querySelector(selector);
+                      if (!root) throw Error('No crossword container');
+                      const r = await window.axe.run(root, {runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+                      return {passes:r.passes.length, review:r.incomplete.map(v=>({rule:v.id,targets:v.nodes.map(n=>({target:n.target,reason:n.failureSummary}))})),
+                          violations:r.violations.map(v=>({rule:v.id,impact:v.impact,help:v.helpUrl,
+                              nodes:v.nodes.map(n=>({target:n.target,reason:n.failureSummary}))}))};
+                  },shell);
+                  findings.push({label,...report});
+                  log(label+' accessibility violations: '+report.violations.length);
+              } catch(e) { findings.push({label,error:e.message}); }
+              fs.writeFileSync('evidence/accessibility.json',JSON.stringify(findings,null,2));
+          }
+          async function panelAction(page, name, label) {
+              const control = page.locator('input[name="'+name+'"]').first();
+              await control.waitFor({state:'attached',timeout:25000});
+              await clearBoard(page,label);
+              await disclosure(page,label+'-initial');
+              if (!await control.isVisible()) {
+                  const toggle=page.locator('.crossduel-multiplayer-card .crossduel-toggle-link').first();
+                  await reach(page,toggle,label+'-toggle');
+                  await page.keyboard.press('Enter');
+                  await page.waitForTimeout(550);
+                  await disclosure(page,label+'-opened');
+              }
+              await control.waitFor({state:'visible'});
+              await capture(page,label);
+              await reach(page,control,label+'-action');
+              await page.keyboard.press('Enter');
+              log(label+' action sent by keyboard');
+          }
+          const plan = JSON.parse(fs.readFileSync('plan.json','utf8'));
+          const grid = '.crossduel-grid';
+          async function clearBoard(page,label) {
+              await page.locator(grid).waitFor({state:'visible'});
+              await page.waitForLoadState('load');
+              await page.evaluate(()=>document.fonts.ready);
+              const open = page.locator('#theme_boost-drawers-courseindex.show, .drawer.drawer-left.show, .drawer.drawer-left[data-state="open"]').first();
+              if (await open.count()) {
+                  await open.locator('[data-action="closedrawer"], button.btn-close, button[aria-label*="Close"]').first().click({timeout:5000});
+                  log(label+' closed course drawer with Moodle control');
+              }
+              await page.waitForFunction(()=> Array.from(document.querySelectorAll('#theme_boost-drawers-courseindex,.drawer.drawer-left')).every(el=>{
+                  const r=el.getBoundingClientRect();
+                  return r.right<=1 || r.width===0 || getComputedStyle(el).visibility==='hidden';
+              }),null,{timeout:6000});
+              // The details panel starts collapsing 500 ms after init. Wait for a stable layout before centring.
+              await page.waitForFunction(()=> !window.M?.util?.pending_js?.length,null,{timeout:15000});
+              await page.locator(grid).evaluate(async table=>{
+                  await new Promise(resolve=>setTimeout(resolve,1150));
+                  let stable=0, previous='';
+                  for (let n=0;n<40;n++) {
+                      const r=table.getBoundingClientRect();
+                      const position=[r.x,r.y,r.width,r.height,scrollY].join(',');
+                      stable=position===previous?stable+1:0;
+                      if(stable>=4)return;
+                      previous=position;
+                      await new Promise(resolve=>setTimeout(resolve,100));
+                  }
+                  throw Error('Crossword layout did not settle');
+              });
+              await page.locator(grid).evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+              await page.waitForTimeout(350);
+              const result=await page.locator(grid).evaluate(table=>{
+                  const r=table.getBoundingClientRect();
+                  const cells=Array.from(table.querySelectorAll('td'));
+                  const blocked=cells.filter(td=>{
+                      const p=td.getBoundingClientRect();
+                      return !td.contains(document.elementFromPoint(p.x+p.width/2,p.y+p.height/2));
+                  });
+                  return {rows:table.rows.length,columns:table.rows[0].cells.length,cells:cells.length,
+                      blocked:blocked.length,inside:r.left>=0 && r.right<=document.documentElement.clientWidth && r.top>=0 && r.bottom<=innerHeight};
+              });
+              log(label+' '+JSON.stringify(result));
+              if(result.blocked || !result.inside) {
+                  const details=await page.locator(grid).evaluate(table=>Array.from(table.querySelectorAll('td')).flatMap(td=>{
+                      const p=td.getBoundingClientRect(),hit=document.elementFromPoint(p.x+p.width/2,p.y+p.height/2);
+                      return td.contains(hit)?[]:[{row:td.parentNode.rowIndex+1,column:td.cellIndex+1,top:p.top,
+                          cover:hit?.closest('nav,header,.drawer,[role=banner]')?.outerHTML.split('>')[0].slice(0,120)||hit?.tagName}];
+                  }));
+                  fs.writeFileSync('evidence/obstruction.json',JSON.stringify(details,null,2));
+                  await page.screenshot({path:'evidence/blocked-viewport.png'});
+              }
+              assert.deepEqual(result,{rows:15,columns:15,cells:225,blocked:0,inside:true},'The whole puzzle must be in view and unobstructed');
+          }
+          async function answer(page, direction, round) {
+              const form = page.locator('form').filter({has:page.locator(submit)});
+              await form.waitFor({state:'visible',timeout:30000});
+              const label = String(2*round+(direction==='H'?3:4)).padStart(2,'0')+'-'+(direction==='H'?'charlie-across':'johnny-down');
+              await clearBoard(page,label);
+              const options = form.locator('select[name=wordid] option:enabled');
+              assert.equal(await options.count(),10-round,'Unexpected number of playable clues for '+label);
+              const option=options.first();
+              const id=await option.getAttribute('value');
+              const entry=plan[id];
+              assert.equal(entry.direction,direction);
+              assert.ok((await option.innerText()).includes(entry.clue),'Unexpected clue text');
+              if([0,4,9].includes(round)) await capture(page,label);
+              if(round===0)await narrow(page,label);
+              const select=form.locator('select[name=wordid]');
+              await reach(page,select,label+'-clue');
+              if(round===0){
+                  await page.keyboard.press('ArrowDown');
+                  assert.notEqual(await select.inputValue(),id,'Could not change clue');
+                  await page.keyboard.press('ArrowUp');
+              }
+              assert.equal(await select.inputValue(),id,'Unexpected default clue');
+              const input = form.locator('input[name=useranswer]');
+              await page.keyboard.press('Tab');
+              assert.ok(await input.evaluate(el=>el===document.activeElement),'Tab missed answer');
+              await reach(page,input,label+'-answer');
+              await page.keyboard.press('Shift+Tab');
+              assert.ok(await select.evaluate(el=>el===document.activeElement),'Reverse Tab missed clue');
+              await page.keyboard.press('Tab');
+              assert.ok(await input.evaluate(el=>el===document.activeElement),'Tab missed answer on return');
+              await page.keyboard.type(entry.word);
+              await page.keyboard.press('Tab');
+              assert.ok(await form.locator(submit).evaluate(el=>document.activeElement===el),'Tab did not reach Submit');
+              await reach(page,form.locator(submit),label+'-submit');
+              await Promise.all([page.waitForRequest(req=>req.method()==='POST' && req.url().includes('/mod/crossduel/view.php')),
+                  page.keyboard.press('Enter')]);
+              await form.waitFor({state:'hidden',timeout:25000});
+              log(label+' submitted clue '+id+' by keyboard');
+          }
+          (async()=>{
+              try {
+                  const c = await login(chromium,'charlie');
+                  const j = await login(firefox,'johnny');
+                  for(const [name,page] of pages){
+                      page.on('pageerror',e=>faults.push(name+' '+e.message));
+                      page.on('console',msg=>{if(msg.type()==='error' && /crossduel/i.test(msg.text())) faults.push(name+' '+msg.text().slice(0,250));});
+                  }
+                  await j.goto(game);
+                  await clearBoard(j,'Johnny opens crossword');
+                  await c.goto(game);
+                  await panelAction(c,'inviteplayer','01-charlie-invites');
+                  await panelAction(j,'acceptinvite','02-johnny-accepts');
+                  for (let round=0;round<10;round++) {
+                      await answer(c,'H',round);
+                      await answer(j,'V',round);
+                  }
+                  for(const [name,page] of pages){
+                      await page.locator('.crossduel-complete-card').first().waitFor({state:'visible',timeout:25000});
+                      await capture(page,'23-completed-'+name);
+                  }
+                  log('PASS both browsers reached completion without manual refresh');
+                  if(faults.length)throw Error('Browser errors: '+faults.join(' | '));
+              } catch(e) {
+                  log('FAIL '+e.message);
+                  process.exitCode=1;
+                  for(const [name,page] of pages){
+                      if(new URL(page.url()).pathname==='/mod/crossduel/view.php'){
+                          await page.screenshot({path:'evidence/stopped-'+name+'.png',fullPage:true}).catch(()=>{});
+                      }
+                  }
+              } finally {
+                  await Promise.all(engines.map(b=>b.close()));
+              }
+          })();
+          JS
+          node live.cjs
+      - name: Check saved moves and Gradebook awards
+        if: always() && hashFiles('cmid.txt') != ''
+        run: |
+          set -eo pipefail
+          cat > grades.php <<'PHP'
+          <?php
+          define('CLI_SCRIPT', true);
+          require __DIR__.'/moodle/public/config.php';
+          $cm = get_coursemodule_from_id('crossduel',(int)file_get_contents('cmid.txt'),0,false,MUST_EXIST);
+          $game = $DB->get_record('crossduel_game',['crossduelid'=>$cm->instance],'*',MUST_EXIST);
+          $item = $DB->get_field('grade_items','id',['itemmodule'=>'crossduel','iteminstance'=>$cm->instance,'itemnumber'=>0],MUST_EXIST);
+          $results = ['status'=>$game->status,'moves'=>$DB->count_records('crossduel_move',['gameid'=>$game->id]),
+              'correct'=>$DB->count_records('crossduel_move',['gameid'=>$game->id,'correct'=>1])];
+          foreach (['charlie','johnny'] as $name) {
+              $id = $DB->get_field('user','id',['username'=>$name],MUST_EXIST);
+              $results[$name] = (float)$DB->get_field('grade_grades','rawgrade',['itemid'=>$item,'userid'=>$id]);
+          }
+          $moves = array_values($DB->get_records('crossduel_move',['gameid'=>$game->id],'id ASC'));
+          $results['distinctwords'] = count(array_unique(array_column($moves,'wordid')));
+          $results['solved'] = count(\mod_crossduel\local\multiplayer_manager::get_solved_word_ids($game));
+          $results['charlieMoves'] = 0;
+          $results['johnnyMoves'] = 0;
+          $results['alternating'] = true;
+          $players = [];
+          foreach (['charlie','johnny'] as $username) {
+              $players[] = (int)$DB->get_field('user','id',['username'=>$username],MUST_EXIST);
+          }
+          foreach ($moves as $i=>$move) {
+              if ((int)$move->userid === $players[0]) { $results['charlieMoves']++; }
+              if ((int)$move->userid === $players[1]) { $results['johnnyMoves']++; }
+              if ((int)$move->userid !== $players[$i%2] || $move->direction !== ($i%2 ? 'V' : 'H')) {
+                  $results['alternating'] = false;
+              }
+          }
+          echo json_encode($results,JSON_PRETTY_PRINT)."\n";
+          if(array_values($results)!==['completed',20,20,80.0,80.0,20,20,10,10,true]){throw new RuntimeException('Check game, moves and grades');}
+          PHP
+          php grades.php | tee evidence/grades.txt
+      - name: Check accessibility scan results
+        run: |
+          node -e "const a=require('./evidence/accessibility.json'); if(a.length!==10 || a.some(s=>s.error || s.violations.length))process.exit(1)"
+      - name: Report Invictus findings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib
+          root=pathlib.Path('evidence')
+          checks=json.loads((root/'invictus.json').read_text()) if (root/'invictus.json').exists() else []
+          scans=json.loads((root/'accessibility.json').read_text()) if (root/'accessibility.json').exists() else []
+          failures=[r for r in checks if r['result']=='fail']
+          review=sorted({i['rule'] for s in scans for i in s.get('review',[])})
+          moves=sum(r['label'].endswith('-submit') for r in checks)
+          sizes=sum('viewport' in r['check'] for r in checks)
+          states=sum(r['check']=='details state' for r in checks)
+          lines=['# Operation Invictus',os.environ['GITHUB_SHA'],f'Keyboard submissions reached {moves}/20. Narrow views {sizes}/4. Disclosure checks {states}.',
+              f'Automated scans {len(scans)}/10. Scans with violations or errors {sum(bool(s.get("violations") or s.get("error")) for s in scans)}.',
+              'Inspect focus images, clue information and turn changes with a screen reader. Additional axe review items include '+str(review),
+              f'Failed interaction and layout checks {len(failures)}']
+          lines.extend('- '+r['label']+' '+r['check'] for r in failures)
+          summary='\n\n'.join(lines)+'\n'
+          root.mkdir(exist_ok=True)
+          (root/'summary.md').write_text(summary)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write(summary)
+          if failures or moves!=20 or sizes!=4 or states<2 or len(scans)!=10:raise SystemExit('Review Invictus evidence')
+          PY
+      - name: Keep screenshots and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: CrossDuel-Invictus
+          path: evidence/
+          retention-days: 30
+          if-no-files-found: warn
