@@ -1,0 +1,152 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Lobby eligibility and scaling checks.
+ *
+ * @package    mod_crossduel
+ * @copyright  2026 Johan Venter
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace mod_crossduel;
+
+use mod_crossduel\local\attempt_manager;
+use mod_crossduel\local\multiplayer_manager;
+use mod_crossduel\local\presence_manager;
+
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->dirroot . '/mod/crossduel/lib.php');
+require_once($CFG->dirroot . '/mod/crossduel/locallib.php');
+
+/**
+ * Verify which learners are available and how the query count grows.
+ *
+ * @package    mod_crossduel
+ * @copyright  2026 Johan Venter
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversNothing]
+final class lobby_test extends \advanced_testcase {
+    /**
+     * Prepare a two-word board and the requested number of possible partners.
+     *
+     * @param int $count Number of partners.
+     * @return array Activity, course, context, caller and partner ids.
+     */
+    private function prepare_lobby(int $count): array {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $gen = $this->getDataGenerator();
+        $course = $gen->create_course();
+        $module = $gen->create_module('crossduel', [
+            'course' => $course->id,
+            'name' => 'Lobby',
+            'wordlist' => "CAT|Pet\nCAR|Vehicle",
+            'grade' => 80,
+            'passpercentage' => 50,
+        ]);
+        $activity = $DB->get_record('crossduel', ['id' => $module->id], '*', MUST_EXIST);
+        $entries = crossduel_preview_parse_wordlist($activity->wordlist);
+        crossduel_preview_save_approved_layout($activity, crossduel_generate_draft_layout($entries));
+        $ids = [];
+        for ($i = 0; $i <= $count; $i++) {
+            $id = (int)$gen->create_user()->id;
+            $gen->enrol_user($id, $course->id, 'student');
+            presence_manager::touch_presence($activity->id, $id);
+            $ids[] = $id;
+        }
+        $caller = array_shift($ids);
+        return [$activity, $course, \context_module::instance($module->cmid), $caller, $ids];
+    }
+
+    /**
+     * Exclude both partners while invited or playing, and restore them on decline.
+     */
+    public function test_busy_players(): void {
+        [$activity, $course, $context, $caller, $ids] = $this->prepare_lobby(3);
+        $this->setUser($caller);
+        $lookup = fn() => presence_manager::get_available_multiplayer_partners($activity, $course, $context, $caller);
+        multiplayer_manager::create_invitation($activity, $ids[0], $ids[1]);
+        $game = multiplayer_manager::get_user_current_game($activity->id, $ids[0]);
+        $this->assertEquals([$ids[2]], array_column($lookup(), 'id'));
+        multiplayer_manager::decline_invitation($game);
+        $this->assertEqualsCanonicalizing($ids, array_column($lookup(), 'id'));
+        multiplayer_manager::create_invitation($activity, $ids[0], $ids[1]);
+        $game = multiplayer_manager::get_user_current_game($activity->id, $ids[0]);
+        multiplayer_manager::accept_invitation($game);
+        $this->assertEquals([$ids[2]], array_column($lookup(), 'id'));
+    }
+
+    /**
+     * Separate the pass boundary, stale presence and a visitor without enrolment.
+     */
+    public function test_threshold_and_presence(): void {
+        global $DB;
+        [$activity, $course, $context, $caller, $ids] = $this->prepare_lobby(3);
+        $visitor = $this->getDataGenerator()->create_user();
+        presence_manager::touch_presence($activity->id, $visitor->id);
+        $DB->set_field('crossduel_presence', 'lastseen', time() - 600, ['userid' => $ids[1]]);
+        $attempt = attempt_manager::get_or_create_attempt($activity->id, $ids[0]);
+        $key = ['crossduelid' => $activity->id, 'sortorder' => 1];
+        $wordid = $DB->get_field('crossduel_word', 'id', $key, MUST_EXIST);
+        attempt_manager::store_attempt_word($attempt->id, $wordid, 'CAT', true);
+        $this->setUser($caller);
+        $lookup = fn() => presence_manager::get_available_multiplayer_partners($activity, $course, $context, $caller);
+        $this->assertEquals([$ids[2]], array_column($lookup(), 'id'));
+        $activity->passpercentage = 51;
+        $this->assertEqualsCanonicalizing([$ids[0], $ids[2]], array_column($lookup(), 'id'));
+    }
+
+    /**
+     * An enrolled learner with a local prohibition must not be offered as a partner.
+     */
+    public function test_prohibited_partner(): void {
+        [$activity, $course, $context, $caller, $ids] = $this->prepare_lobby(2);
+        $role = $this->getDataGenerator()->create_role();
+        assign_capability('mod/crossduel:play', CAP_PROHIBIT, $role, $context->id, true);
+        role_assign($role, $ids[0], $context->id);
+        $this->setUser($caller);
+        $available = presence_manager::get_available_multiplayer_partners($activity, $course, $context, $caller);
+        $this->assertEquals([$ids[1]], array_column($available, 'id'));
+    }
+
+    /**
+     * Compare warmed lookups at two sizes on the same course.
+     */
+    public function test_query_growth(): void {
+        global $DB;
+        [$activity, $course, $context, $caller, $ids] = $this->prepare_lobby(20);
+        $this->setUser($caller);
+        $lookup = fn() => presence_manager::get_available_multiplayer_partners($activity, $course, $context, $caller);
+        $queries = [];
+        foreach ([2, 20] as $size) {
+            foreach ($ids as $i => $id) {
+                $seen = $i < $size ? time() : time() - 600;
+                $DB->set_field('crossduel_presence', 'lastseen', $seen, ['userid' => $id]);
+            }
+            $this->assertCount($size, $lookup());
+            $before = $DB->perf_get_queries();
+            $users = $lookup();
+            $queries[] = $DB->perf_get_queries() - $before;
+            $this->assertEqualsCanonicalizing(array_slice($ids, 0, $size), array_column($users, 'id'));
+        }
+        $this->assertLessThanOrEqual($queries[0] + 2, $queries[1], 'Lobby must avoid per-partner queries.');
+    }
+}
