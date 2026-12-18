@@ -163,6 +163,33 @@ jobs:
           file_put_contents(__DIR__ . '/cmid.txt', (string)$cm->coursemodule);
           PHP
           php fixture.php
+          cat > contexts.php <<'PHP'
+          <?php
+          define('CLI_SCRIPT', true);
+          require __DIR__ . '/moodle/config.php';
+          $phase = $argv[1];
+          $report = [];
+          $inspect = function() use ($DB) {
+              return array_values($DB->get_records_sql("SELECT id, contextlevel, instanceid, depth
+                  FROM {context} WHERE path IS NULL OR path = '' OR depth < 1"));
+          };
+          $report['initialinvalid'] = $inspect();
+          if ($phase === 'before') {
+              foreach (json_decode(file_get_contents('ids.json')) as $uid) {
+                  context_user::instance($uid);
+              }
+              context_course::instance((int)file_get_contents('courseid.txt'));
+              context_module::instance((int)file_get_contents('cmid.txt'));
+              context_helper::build_all_paths();
+          }
+          $report['remaininginvalid'] = $inspect();
+          $report['contexts'] = array_values($DB->get_records('context', [], 'id', 'id,contextlevel,instanceid,depth'));
+          file_put_contents("evidence/contexts-$phase.json", json_encode($report, JSON_THROW_ON_ERROR));
+          if ($report['remaininginvalid']) {
+              throw new RuntimeException('Incomplete Moodle context paths');
+          }
+          PHP
+          php contexts.php before
       - name: Check gameplay, timing and stored grades on loopback
         timeout-minutes: 12
         run: |
@@ -317,6 +344,7 @@ jobs:
           finally:
               with (out/'requests.csv').open('w') as f:
                   w=csv.writer(f); w.writerow(['wave','learner','start_s','end_s','ms','result']);w.writerows(results)
+              check(len(results)==980,'Expected 980 activity requests')
               summary=['# CrossDuel Examination Hall',os.environ['GITHUB_SHA'],*observations,
                   'Simultaneous client requests do not prove simultaneous database writes.',
                   'Pairs with ambiguous invitations are excluded from subsequent moves.',
@@ -335,6 +363,27 @@ jobs:
           if i<0: raise RuntimeError('Missing Moodle bootstrap')
           p.write_text(s[:i]+"$CFG->debug = 32767;\n$CFG->debugdisplay = 0;\n"+s[i:])
           PY
+          configfile=moodle/config.php
+          if [[ ! -f "$configfile" ]]; then configfile=moodle/public/config.php; fi
+          cat >> "$configfile" <<'PHP'
+
+          if (PHP_SAPI === 'cli-server') {
+              $originalhandler = set_exception_handler(function(Throwable $exception) use (&$originalhandler) {
+                  $reason = preg_replace('/[^A-Za-z0-9_]/', '', $exception->errorcode ?? 'unknown');
+                  error_log('HallFailure ' . get_class($exception) . ' ' . $reason . ' ' .
+                      basename($exception->getFile()) . ':' . $exception->getLine());
+                  foreach (array_slice($exception->getTrace(), 0, 10) as $frame) {
+                      error_log('HallFrame ' . basename($frame['file'] ?? '') . ':' . ($frame['line'] ?? 0));
+                  }
+                  if (is_callable($originalhandler)) {
+                      $originalhandler($exception);
+                  } else {
+                      http_response_code(500);
+                      exit;
+                  }
+              });
+          }
+          PHP
           PHP_CLI_SERVER_WORKERS=8 setsid php -d log_errors=1 -d display_errors=0 -d opcache.enable_cli=1 -S 127.0.0.1:8090 -t moodle/public >server.log 2>&1 &
           server=$!
           trap 'kill -- -"$server" 2>/dev/null || true' EXIT
@@ -347,12 +396,13 @@ jobs:
           lines=Path('server.log').read_text(errors='replace').splitlines()
           keep=[]
           for line in lines:
-              if not re.search(r'PHP (Fatal error|Warning|Parse error)|\[[45]\d\d\]:|exception|error code|debug info|deadlock|duplicate entry|lock wait|line \d+ of .+\.php',line,re.I):continue
+              if not re.search(r'HallFailure|HallFrame|PHP (Fatal error|Warning|Parse error)|\[[45]\d\d\]:|exception|error code|debug info|deadlock|duplicate entry|lock wait|line \d+ of .+\.php',line,re.I):continue
               if re.search(r'cookie|password|token|sesskey|authorization|sessionid|login/index.php|\b(SELECT|INSERT|DELETE|UPDATE)\b',line,re.I):continue
               line=line.replace(os.environ['LEARNER_PASS'],'[redacted]').split('?')[0]
               keep.append(line[:350])
           Path('evidence/server-errors.txt').write_text('\n'.join(keep[-200:])+'\n')
           PY
+          php contexts.php after
           exit "$rc"
       - name: Save results even if a check failed
         if: ${{ !cancelled() }}
