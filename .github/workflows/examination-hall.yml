@@ -344,13 +344,21 @@ jobs:
               check(len(valid)==40,'Some pairs could not safely proceed after invitation checks')
               check(sum(float(v or 0)==80 for v in grades.values())==80,'Expected 80 full grades')
               observations.append(f"Games: {len(data['games'])}/40. Moves: {len(data['moves'])}/800. Full marks: {sum(float(v or 0)==80 for v in grades.values())}/80.")
+          phase='Moodle login and dashboard setup'
           try:
-              with cf.ThreadPoolExecutor(max_workers=6) as pool:list(pool.map(login,range(80)))
+              # Establish independent sessions serially. No CrossDuel page is opened in this phase.
+              for learner in range(80):
+                  login(learner)
+              if len(clients)!=80:raise RuntimeError('Missing learner sessions')
+              observations.append('All 80 learner sessions prepared sequentially before simultaneous activity requests.')
+              phase='ordinary invitations and gameplay' 
               ordinary=cohort(0,False)
+              phase='reciprocal invitations and gameplay'
               reciprocal=cohort(40,True)
+              phase='final database audit'
               audit(ordinary+reciprocal)
           except Exception as ex:
-              issues.append('Exercise stopped: '+type(ex).__name__)
+              issues.append(f'Exercise stopped during {phase} after {len(clients)} successful logins and {len(results)} recorded activity requests. Error {type(ex).__name__}')
               raise
           finally:
               with (out/'requests.csv').open('w') as f:
