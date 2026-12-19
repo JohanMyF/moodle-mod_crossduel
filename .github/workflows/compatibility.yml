@@ -4,6 +4,8 @@ on:
   push:
     branches: [qa-0.3]
     paths:
+      - 'version.php'
+      - 'tests/**'
       - .github/workflows/compatibility.yml
   workflow_dispatch:
 
@@ -90,7 +92,7 @@ jobs:
         run: |
           set -eo pipefail
           moodle-plugin-ci phpunit --fail-on-warning 2>&1 | tee "$RUNNER_TEMP/tests.log"
-      - name: Verify at least 46 tests and 198 assertions
+      - name: Verify at least 47 tests and 338 assertions
         shell: bash
         run: |
           python3 - <<'PY'
@@ -101,7 +103,7 @@ jobs:
           if not counts:
               raise SystemExit('No recognised PHPUnit totals. Inspect the test log.')
           tests, assertions = [int(x) for x in counts[-1] if x]
-          if tests < 46 or assertions < 198:
+          if tests < 47 or assertions < 338:
               raise SystemExit('Fewer tests or assertions than expected.')
           if re.search(r'OK, but there were issues|(?:Notices|Deprecations|Warnings|Skipped|Incomplete|Risky): [1-9]', log):
               raise SystemExit('Review PHPUnit diagnostics.')
