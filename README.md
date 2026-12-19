@@ -59,6 +59,7 @@ loop|A repeated sequence of instructions
 
 - Players take turns solving words
 - Each correct answer reveals part of the shared crossword
+- Across and Down clues starting on the same square share its number. Gaps in the numbering are intentional.
 - Progress is saved between sessions
 - The game ends when all words are solved or conditions are met
 
@@ -66,9 +67,9 @@ loop|A repeated sequence of instructions
 
 ## Installation and upgrades
 
-This is Cross Duel 0.3 RC2 for sandbox evaluation. Back up the database, Moodle data and code together before upgrading. Use Moodle’s plugin installer or replace the plugin directory under the active Moodle mod directory. Keep the folder name crossduel. Complete the upgrade through Site administration > Notifications. Never uninstall the previous activity to upgrade it.
+Cross Duel 0.3 Stable (build 2026121902). Back up the database, Moodle data and code together before upgrading. Use Moodle’s plugin installer or replace the plugin directory under the active Moodle mod directory. Keep the folder name crossduel. Complete the upgrade through Site administration > Notifications. Never uninstall the previous activity to upgrade it.
 
-The source revision was exercised in selected combinations of Moodle 4.5, 5.1, 5.2 and 5.3 with MariaDB, MySQL and PostgreSQL. The full matrix predates the final accessibility changes. The declared Moodle minimum remains unchanged pending a separate support decision.
+Check the plugin directory listing for verified Moodle versions. The minimum in version.php is an installation requirement. Compatibility results apply only to the combinations tested.
 
 ## Privacy and implementation
 
