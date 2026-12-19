@@ -24,8 +24,6 @@
 
 namespace mod_crossduel\output;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Renderer class for Cross Duel.
  */

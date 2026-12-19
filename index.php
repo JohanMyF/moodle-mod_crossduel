@@ -15,14 +15,13 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * [Short description of what this file does]
+ * List the CrossDuel activities in a course.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>
  * @copyright  2026 Johan Venter
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-
 
 require('../../config.php');
 require_once(__DIR__ . '/lib.php');

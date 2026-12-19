@@ -5,6 +5,14 @@
 // it under the terms of the GNU General Public License as published by
 // the Free Software Foundation, either version 3 of the License, or
 // (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
  * Multiplayer helper logic for mod_crossduel.
@@ -16,8 +24,6 @@
 
 namespace mod_crossduel\local;
 
-defined('MOODLE_INTERNAL') || die();
-
 use context_module;
 use core_user;
 use stdClass;
@@ -26,7 +32,13 @@ use stdClass;
  * Multiplayer helper logic for Cross Duel.
  */
 class multiplayer_manager {
-
+    /**
+     * Look up the most recent open game involving this player.
+     *
+     * @param int $crossduelid
+     * @param int $userid
+     * @return stdClass|null
+     */
     public static function get_user_current_game(int $crossduelid, int $userid): ?stdClass {
         global $DB;
 
@@ -52,6 +64,13 @@ class multiplayer_manager {
         return reset($records);
     }
 
+    /**
+     * Retrieve invitations waiting for this player to respond.
+     *
+     * @param int $crossduelid
+     * @param int $userid
+     * @return array
+     */
     public static function get_incoming_invites(int $crossduelid, int $userid): array {
         global $DB;
 
@@ -62,11 +81,64 @@ class multiplayer_manager {
         ], 'id DESC');
     }
 
+    /**
+     * Check whether a player has an open game.
+     *
+     * @param int $crossduelid
+     * @param int $userid
+     * @return bool
+     */
     public static function user_is_busy(int $crossduelid, int $userid): bool {
         return self::get_user_current_game($crossduelid, $userid) !== null;
     }
 
-    public static function create_invitation(stdClass $crossduel, int $fromuserid, int $touserid): void {
+    /**
+     * Reserve both players in a consistent order and recheck after waiting.
+     *
+     * @param stdClass $crossduel Activity.
+     * @param int $fromuserid Inviting learner.
+     * @param int $touserid Invited learner.
+     * @return bool Whether this request created the invitation.
+     */
+    public static function create_invitation(stdClass $crossduel, int $fromuserid, int $touserid): bool {
+        if ($fromuserid <= 0 || $touserid <= 0 || $fromuserid === $touserid) {
+            return false;
+        }
+
+        $activityid = (int)$crossduel->id;
+        $players = [$fromuserid, $touserid];
+        sort($players, SORT_NUMERIC);
+        $factory = \core\lock\lock_config::get_lock_factory('mod_crossduel_player');
+        $locks = [];
+        try {
+            foreach ($players as $player) {
+                $lock = $factory->get_lock($activityid . '_' . $player, 5);
+                if (!$lock) {
+                    throw new \moodle_exception('locktimeout');
+                }
+                $locks[] = $lock;
+            }
+
+            if (self::user_is_busy($activityid, $fromuserid) || self::user_is_busy($activityid, $touserid)) {
+                return false;
+            }
+            self::insert_invitation($crossduel, $fromuserid, $touserid);
+            return true;
+        } finally {
+            foreach (array_reverse($locks) as $heldlock) {
+                $heldlock->release();
+            }
+        }
+    }
+
+    /**
+     * Write the invitation while holding both player locks.
+     *
+     * @param stdClass $crossduel Activity.
+     * @param int $fromuserid Inviting learner.
+     * @param int $touserid Invited learner.
+     */
+    private static function insert_invitation(stdClass $crossduel, int $fromuserid, int $touserid): void {
         global $DB;
 
         $game = new stdClass();
@@ -91,6 +163,12 @@ class multiplayer_manager {
         $DB->insert_record('crossduel_game', $game);
     }
 
+    /**
+     * Assign directions and the first turn to start the game.
+     *
+     * @param stdClass $game
+     * @return void
+     */
     public static function accept_invitation(stdClass $game): void {
         global $DB;
 
@@ -107,6 +185,12 @@ class multiplayer_manager {
         $DB->update_record('crossduel_game', $game);
     }
 
+    /**
+     * Mark the invitation as declined.
+     *
+     * @param stdClass $game
+     * @return void
+     */
     public static function decline_invitation(stdClass $game): void {
         global $DB;
 
@@ -119,6 +203,13 @@ class multiplayer_manager {
         $DB->update_record('crossduel_game', $game);
     }
 
+    /**
+     * Describe the direction assigned to the learner.
+     *
+     * @param stdClass $game
+     * @param int $userid
+     * @return string
+     */
     public static function get_role_label(stdClass $game, int $userid): string {
         if ((int)$game->horizontalplayer === $userid) {
             return get_string('across', 'crossduel');
@@ -131,6 +222,12 @@ class multiplayer_manager {
         return get_string('role_not_assigned', 'crossduel');
     }
 
+    /**
+     * Index solved words by word identifier.
+     *
+     * @param stdClass $game
+     * @return array
+     */
     public static function get_solved_word_ids(stdClass $game): array {
         $decoded = [];
         $raw = isset($game->solvedwordsjson) ? (string)$game->solvedwordsjson : '[]';
@@ -147,6 +244,13 @@ class multiplayer_manager {
         return $decoded;
     }
 
+    /**
+     * Store the sorted identifiers of solved words on the shared board.
+     *
+     * @param stdClass $game
+     * @param array $solvedwordids
+     * @return void
+     */
     public static function save_solved_word_ids(stdClass $game, array $solvedwordids): void {
         global $DB;
 
@@ -159,6 +263,13 @@ class multiplayer_manager {
         $DB->update_record('crossduel_game', $game);
     }
 
+    /**
+     * Resolve the direction assigned to a player.
+     *
+     * @param stdClass $game
+     * @param int $userid
+     * @return string
+     */
     public static function get_user_direction(stdClass $game, int $userid): string {
         if ((int)$game->horizontalplayer === $userid) {
             return 'H';
@@ -171,10 +282,25 @@ class multiplayer_manager {
         return '';
     }
 
+    /**
+     * Check that the word belongs to the assigned direction.
+     *
+     * @param stdClass $row
+     * @param string $userdirection
+     * @return bool
+     */
     public static function word_allowed(stdClass $row, string $userdirection): bool {
         return $userdirection !== '' && $row->direction === $userdirection;
     }
 
+    /**
+     * Check for outstanding words in one direction.
+     *
+     * @param array $layoutrows
+     * @param array $solvedwordids
+     * @param string $direction
+     * @return bool
+     */
     public static function has_unsolved_direction_words(array $layoutrows, array $solvedwordids, string $direction): bool {
         foreach ($layoutrows as $row) {
             if ($row->direction !== $direction) {
@@ -189,6 +315,15 @@ class multiplayer_manager {
         return false;
     }
 
+    /**
+     * Prefer the partner when they still have words to solve.
+     *
+     * @param stdClass $game
+     * @param array $layoutrows
+     * @param array $solvedwordids
+     * @param int $currentuserid
+     * @return int
+     */
     public static function get_next_turn(stdClass $game, array $layoutrows, array $solvedwordids, int $currentuserid): int {
         $playeradirection = ((int)$game->horizontalplayer === (int)$game->playera) ? 'H' : 'V';
         $playerbdirection = ((int)$game->horizontalplayer === (int)$game->playerb) ? 'H' : 'V';
@@ -217,6 +352,17 @@ class multiplayer_manager {
         return (int)$game->currentturn;
     }
 
+    /**
+     * Record a response and update shared progress and turn ownership.
+     *
+     * @param stdClass $game
+     * @param array $layoutrows
+     * @param int $userid
+     * @param stdClass $targetrow
+     * @param string $submittedanswer
+     * @param bool $correct
+     * @return void
+     */
     public static function store_move(
         stdClass $game,
         array $layoutrows,
@@ -258,6 +404,14 @@ class multiplayer_manager {
         self::save_solved_word_ids($game, $solvedwordids);
     }
 
+    /**
+     * Send a raw award to the activity grade item.
+     *
+     * @param stdClass $crossduel
+     * @param int $userid
+     * @param float $rawgrade
+     * @return void
+     */
     public static function push_explicit_grade(stdClass $crossduel, int $userid, float $rawgrade): void {
         global $CFG;
         require_once($CFG->libdir . '/gradelib.php');
@@ -285,6 +439,13 @@ class multiplayer_manager {
         );
     }
 
+    /**
+     * Close a solved board and award full credit to both partners.
+     *
+     * @param stdClass $game
+     * @param array $layoutrows
+     * @return void
+     */
     public static function finalize_if_complete(stdClass $game, array $layoutrows): void {
         global $DB;
 

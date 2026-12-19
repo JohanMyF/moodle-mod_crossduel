@@ -13,7 +13,6 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
-// This file is part of Moodle - http://moodle.org/
 
 /**
  * Puzzle layout helper logic for mod_crossduel.
@@ -25,13 +24,23 @@
 
 namespace mod_crossduel\local;
 
-defined('MOODLE_INTERNAL') || die();
-
 use core_text;
 use stdClass;
 
+/**
+ * Translate approved crossword placements into clues and board cells.
+ *
+ * @package    mod_crossduel
+ * @copyright  2026 Johan Venter
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class puzzle_manager {
-
+    /**
+     * Fetch active slots with their associated words and clues.
+     *
+     * @param int $crossduelid
+     * @return array
+     */
     public static function get_approved_layout_rows(int $crossduelid): array {
         global $DB;
 
@@ -62,6 +71,12 @@ class puzzle_manager {
         return $DB->get_records_sql($sql, ['crossduelid' => $crossduelid]);
     }
 
+    /**
+     * Populate the crossword cells from approved placements.
+     *
+     * @param array $layoutrows
+     * @return array
+     */
     public static function build_grid(array $layoutrows): array {
         $grid = [];
 
@@ -91,6 +106,12 @@ class puzzle_manager {
         return $grid;
     }
 
+    /**
+     * Calculate the extent of the crossword.
+     *
+     * @param array $layoutrows
+     * @return array
+     */
     public static function get_bounds(array $layoutrows): array {
         $bounds = [
             'minrow' => 0,
@@ -133,6 +154,14 @@ class puzzle_manager {
         return $bounds;
     }
 
+    /**
+     * Read a letter at the requested coordinates when present.
+     *
+     * @param array $grid
+     * @param int $row
+     * @param int $col
+     * @return string|null
+     */
     public static function get_grid_cell(array $grid, int $row, int $col): ?string {
         if (!isset($grid[$row])) {
             return null;
@@ -145,6 +174,32 @@ class puzzle_manager {
         return $grid[$row][$col];
     }
 
+    /**
+     * Give clues sharing a starting square its board number for display only.
+     *
+     * @param array $layoutrows Approved slots in original placement order.
+     * @return array Copies with original keys and word IDs, ordered by displayed number.
+     */
+    public static function get_display_rows(array $layoutrows): array {
+        $numbers = self::get_startcell_numbers($layoutrows);
+        $displayrows = [];
+        foreach ($layoutrows as $id => $row) {
+            $item = clone $row;
+            $item->cluenumber = $numbers[(int)$row->startrow . ':' . (int)$row->startcol];
+            $displayrows[$id] = $item;
+        }
+        uasort($displayrows, static function ($left, $right): int {
+            return $left->cluenumber <=> $right->cluenumber;
+        });
+        return $displayrows;
+    }
+
+    /**
+     * Separate across clues from down clues.
+     *
+     * @param array $layoutrows
+     * @return array
+     */
     public static function split_clues(array $layoutrows): array {
         $across = [];
         $down = [];
@@ -173,6 +228,12 @@ class puzzle_manager {
         ];
     }
 
+    /**
+     * Map starting coordinates to displayed clue numbers.
+     *
+     * @param array $layoutrows
+     * @return array
+     */
     public static function get_startcell_numbers(array $layoutrows): array {
         $numbers = [];
 
@@ -189,6 +250,12 @@ class puzzle_manager {
         return $numbers;
     }
 
+    /**
+     * Enumerate the coordinates occupied by a placed word.
+     *
+     * @param stdClass $row
+     * @return array
+     */
     public static function get_word_cells(stdClass $row): array {
         $cells = [];
         $word = $row->normalizedword;
@@ -215,6 +282,154 @@ class puzzle_manager {
         return $cells;
     }
 
+    /**
+     * Select the activity's opening rule, then reveal earned letters without moving hints.
+     *
+     * @param stdClass $activity Activity settings.
+     * @param array $rows Approved placements in display order.
+     * @param array $solved Solved word identifiers keyed by id.
+     * @return array Set of visible coordinates.
+     */
+    public static function get_activity_hints(stdClass $activity, array $rows, array $solved): array {
+        $percent = (float)$activity->revealpercent;
+        if (empty($activity->intelligenthints)) {
+            return self::get_revealed_cells($rows, $percent, $solved);
+        }
+
+        $visible = self::opening_hints($rows, $percent);
+        foreach ($rows as $row) {
+            if (isset($solved[(int)$row->wordid])) {
+                foreach (self::get_word_cells($row) as $cell) {
+                    $visible[$cell['row'] . ':' . $cell['col']] = true;
+                }
+            }
+        }
+        return $visible;
+    }
+
+    /**
+     * Count each crossing once and give every word one opportunity per round.
+     *
+     * @param array $rows Approved placements.
+     * @param float $percent Target percentage of occupied cells.
+     * @return array Opening hints keyed by coordinates.
+     */
+    private static function opening_hints(array $rows, float $percent): array {
+        $owners = [];
+        $remaining = [];
+        $rounds = [];
+        foreach ($rows as $index => $row) {
+            $keys = [];
+            foreach (self::get_word_cells($row) as $cell) {
+                $key = $cell['row'] . ':' . $cell['col'];
+                $owners[$key][] = $index;
+                $keys[] = $key;
+            }
+            $remaining[$index] = count($keys);
+            foreach (self::spaced_keys($keys) as $round => $key) {
+                $rounds[$round][$key] = true;
+            }
+        }
+
+        $target = (int)round(count($owners) * $percent / 100, 0, PHP_ROUND_HALF_UP);
+        $visible = self::select_hints($rounds, $owners, $remaining, $target);
+        if (count($visible) < $target) {
+            // A shared first square can block both two-letter answers. Try separate squares first.
+            $separate = [];
+            $shared = [];
+            foreach ($rounds as $round => $cells) {
+                foreach (array_keys($cells) as $key) {
+                    if (count($owners[$key]) === 1) {
+                        $separate[$round][$key] = true;
+                    } else {
+                        $shared[$round][$key] = true;
+                    }
+                }
+            }
+            $alternate = self::select_hints(array_merge($separate, $shared), $owners, $remaining, $target);
+            if (count($alternate) > count($visible)) {
+                return $alternate;
+            }
+        }
+        return $visible;
+    }
+
+    /**
+     * Take the first safe squares in the given order.
+     *
+     * @param array $rounds Groups of candidate squares.
+     * @param array $owners Word indexes at each square.
+     * @param array $remaining Hidden letter counts.
+     * @param int $target Opening hint budget.
+     * @return array Visible coordinates.
+     */
+    private static function select_hints(array $rounds, array $owners, array $remaining, int $target): array {
+        $visible = [];
+        foreach ($rounds as $round) {
+            foreach (array_keys($round) as $key) {
+                if (count($visible) >= $target) {
+                    return $visible;
+                }
+                if (!isset($visible[$key]) && self::can_reveal($owners[$key], $remaining)) {
+                    $visible[$key] = true;
+                    foreach ($owners[$key] as $index) {
+                        $remaining[$index]--;
+                    }
+                }
+            }
+        }
+        return $visible;
+    }
+
+    /**
+     * Check every word sharing the square, including short crossing words.
+     *
+     * @param array $owners Placement indexes at this square.
+     * @param array $remaining Hidden letters per placement.
+     * @return bool Whether a hint would leave each answer incomplete.
+     */
+    private static function can_reveal(array $owners, array $remaining): bool {
+        foreach ($owners as $index) {
+            if ($remaining[$index] <= 1) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Start with both ends, then bisect the gaps in breadth-first order.
+     *
+     * @param array $keys Ordered coordinates of one answer.
+     * @return array Coordinates in hint priority order.
+     */
+    private static function spaced_keys(array $keys): array {
+        $last = count($keys) - 1;
+        if ($last < 2) {
+            return $keys;
+        }
+        $result = [$keys[0], $keys[$last]];
+        $gaps = [[0, $last]];
+        for ($i = 0; isset($gaps[$i]); $i++) {
+            [$left, $right] = $gaps[$i];
+            if ($right - $left > 1) {
+                $middle = intdiv($left + $right, 2);
+                $result[] = $keys[$middle];
+                $gaps[] = [$left, $middle];
+                $gaps[] = [$middle, $right];
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Combine initial hints and the cells exposed by solved words.
+     *
+     * @param array $layoutrows
+     * @param float $revealpercent
+     * @param array $solvedwordids
+     * @return array
+     */
     public static function get_revealed_cells(array $layoutrows, float $revealpercent, array $solvedwordids): array {
         $revealed = [];
         $allcells = [];
@@ -277,24 +492,33 @@ class puzzle_manager {
         return $revealed;
     }
 
+    /**
+     * Prepare grid cells for rendering the crossword.
+     *
+     * @param array $grid
+     * @param array $bounds
+     * @param array $revealedcells
+     * @param array $startcellnumbers
+     * @return array
+     */
     public static function build_matrix(array $grid, array $bounds, array $revealedcells, array $startcellnumbers = []): array {
-    $rows = [];
+        $rows = [];
 
-    if (empty($grid)) {
-        return $rows;
-    }
+        if (empty($grid)) {
+            return $rows;
+        }
 
-    for ($row = $bounds['minrow']; $row <= $bounds['maxrow']; $row++) {
-        $rowcells = [];
+        for ($row = $bounds['minrow']; $row <= $bounds['maxrow']; $row++) {
+            $rowcells = [];
 
-        for ($col = $bounds['mincol']; $col <= $bounds['maxcol']; $col++) {
-            $cell = self::get_grid_cell($grid, $row, $col);
-            $key = $row . ':' . $col;
-            $isempty = ($cell === null);
-            $isrevealed = isset($revealedcells[$key]);
-            $hasnumber = isset($startcellnumbers[$key]);
+            for ($col = $bounds['mincol']; $col <= $bounds['maxcol']; $col++) {
+                $cell = self::get_grid_cell($grid, $row, $col);
+                $key = $row . ':' . $col;
+                $isempty = ($cell === null);
+                $isrevealed = isset($revealedcells[$key]);
+                $hasnumber = isset($startcellnumbers[$key]);
 
-            $rowcells[] = [
+                $rowcells[] = [
                 'row' => $row,
                 'col' => $col,
                 'letter' => $isempty ? '' : $cell,
@@ -305,14 +529,14 @@ class puzzle_manager {
                 'isfilled' => !$isempty,
                 'hasnumber' => $hasnumber,
                 'number' => $hasnumber ? (string)$startcellnumbers[$key] : '',
+                ];
+            }
+
+            $rows[] = [
+            'cells' => $rowcells,
             ];
         }
 
-        $rows[] = [
-            'cells' => $rowcells,
-        ];
+        return $rows;
     }
-
-    return $rows;
-}
 }

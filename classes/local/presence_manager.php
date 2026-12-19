@@ -24,8 +24,6 @@
 
 namespace mod_crossduel\local;
 
-defined('MOODLE_INTERNAL') || die();
-
 use context_module;
 use stdClass;
 
@@ -33,7 +31,13 @@ use stdClass;
  * Presence and partner discovery helper logic for Cross Duel.
  */
 class presence_manager {
-
+    /**
+     * Record the last time this user visited the activity.
+     *
+     * @param int $crossduelid
+     * @param int $userid
+     * @return void
+     */
     public static function touch_presence(int $crossduelid, int $userid): void {
         global $DB;
 
@@ -56,10 +60,23 @@ class presence_manager {
         $DB->insert_record('crossduel_presence', $record);
     }
 
+    /**
+     * Format a last-seen timestamp for the lobby.
+     *
+     * @param int $lastseen
+     * @return string
+     */
     public static function get_presence_label(int $lastseen): string {
         return get_string('presence_lastseen', 'crossduel', userdate($lastseen));
     }
 
+    /**
+     * Compare the solo progress percentage with the activity threshold.
+     *
+     * @param stdClass $crossduel
+     * @param int $userid
+     * @return bool
+     */
     public static function user_has_passed_activity(stdClass $crossduel, int $userid): bool {
         $percentage = crossduel_get_user_solved_percentage((int)$crossduel->id, $userid);
         $passpercentage = isset($crossduel->passpercentage) ? (float)$crossduel->passpercentage : 60.0;
@@ -67,6 +84,15 @@ class presence_manager {
         return $percentage >= $passpercentage;
     }
 
+    /**
+     * Find recently present users eligible to receive an invitation.
+     *
+     * @param stdClass $crossduel
+     * @param stdClass $course
+     * @param context_module $context
+     * @param int $currentuserid
+     * @return array
+     */
     public static function get_available_multiplayer_partners(
         stdClass $crossduel,
         stdClass $course,
@@ -75,65 +101,62 @@ class presence_manager {
     ): array {
         global $DB;
 
-        $cutoff = time() - 180;
-
-        $presence = $DB->get_records_select(
-            'crossduel_presence',
-            'crossduelid = ? AND lastseen >= ?',
-            [(int)$crossduel->id, $cutoff],
-            'lastseen DESC'
-        );
-
-        if (!$presence) {
+        if ((int)$course->id !== (int)$crossduel->course) {
             return [];
         }
 
-        $users = get_enrolled_users($context, 'mod/crossduel:play');
-
-        $usersbyid = [];
-        foreach ($users as $user) {
-            $usersbyid[(int)$user->id] = $user;
+        // Ask Moodle for the eligible enrolments once, including module-level permission overrides.
+        [$enrolled, $params] = get_enrolled_sql($context, 'mod/crossduel:play', 0, true);
+        $params['cdinstance'] = (int)$crossduel->id;
+        $params['cdself'] = $currentuserid;
+        $params['cdcutoff'] = time() - 180;
+        $sql = "SELECT u.id, u.firstname, u.lastname, u.firstnamephonetic, u.lastnamephonetic,
+                       u.middlename, u.alternatename, p.lastseen
+                  FROM {crossduel_presence} p
+                  JOIN {user} u ON u.id = p.userid
+                  JOIN ($enrolled) eligible ON eligible.id = u.id
+                 WHERE p.crossduelid = :cdinstance
+                   AND p.userid <> :cdself
+                   AND p.lastseen >= :cdcutoff
+                   AND u.deleted = 0 AND u.suspended = 0
+                   AND NOT EXISTS (
+                       SELECT 1 FROM {crossduel_game} ga
+                        WHERE ga.crossduelid = p.crossduelid AND ga.playera = p.userid
+                          AND ga.status IN ('invited', 'active', 'completed')
+                   )
+                   AND NOT EXISTS (
+                       SELECT 1 FROM {crossduel_game} gb
+                        WHERE gb.crossduelid = p.crossduelid AND gb.playerb = p.userid
+                          AND gb.status IN ('invited', 'active', 'completed')
+                   )";
+        $candidates = $DB->get_records_sql($sql, $params);
+        if (!$candidates) {
+            return [];
         }
 
+        $total = crossduel_count_approved_words((int)$crossduel->id);
+        $threshold = (float)($crossduel->passpercentage ?? 60);
+        $sql = "SELECT a.userid, COUNT(aw.id) AS solved
+                  FROM {crossduel_attempt} a
+                  JOIN {crossduel_attempt_word} aw ON aw.attemptid = a.id AND aw.issolved = 1
+                  JOIN {crossduel_presence} p ON p.crossduelid = a.crossduelid AND p.userid = a.userid
+                 WHERE a.crossduelid = :activity AND p.lastseen >= :cutoff
+              GROUP BY a.userid";
+        $counts = $DB->get_records_sql_menu($sql, ['activity' => $crossduel->id, 'cutoff' => $params['cdcutoff']]);
         $available = [];
-
-        foreach ($presence as $record) {
-            $userid = (int)$record->userid;
-
-            if ($userid === $currentuserid) {
+        foreach ($candidates as $user) {
+            $percentage = $total > 0 ? (($counts[$user->id] ?? 0) / $total) * 100.0 : 0.0;
+            if ($percentage >= $threshold) {
                 continue;
             }
-
-            if (!isset($usersbyid[$userid])) {
-                continue;
-            }
-
-            $user = $usersbyid[$userid];
-
-            if (!empty($user->deleted) || !empty($user->suspended)) {
-                continue;
-            }
-
-            if (!has_capability('mod/crossduel:play', $context, $userid)) {
-                continue;
-            }
-
-            if (self::user_has_passed_activity($crossduel, $userid)) {
-                continue;
-            }
-
-            if (multiplayer_manager::user_is_busy((int)$crossduel->id, $userid)) {
-                continue;
-            }
-
-            $user->crossduel_lastactive = self::get_presence_label((int)$record->lastseen);
+            $user->crossduel_lastactive = self::get_presence_label((int)$user->lastseen);
+            unset($user->lastseen);
             $available[] = $user;
         }
 
-        usort($available, function($a, $b) {
+        usort($available, function ($a, $b) {
             return strcmp(fullname($a), fullname($b));
         });
-
         return $available;
     }
 }

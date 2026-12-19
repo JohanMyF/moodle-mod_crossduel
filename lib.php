@@ -15,16 +15,13 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * [Short description of what this file does]
+ * Moodle callbacks for CrossDuel.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>
  * @copyright  2026 Johan Venter
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-
-
-defined('MOODLE_INTERNAL') || die();
 
 /**
  * Returns the features supported by this activity module.
@@ -79,7 +76,7 @@ function crossduel_parse_wordlist(string $rawtext): array {
             continue;
         }
 
-        list($word, $clue) = array_map('trim', explode('|', $line, 2));
+        [$word, $clue] = array_map('trim', explode('|', $line, 2));
 
         if ($word === '' || $clue === '') {
             continue;
@@ -144,6 +141,7 @@ function crossduel_refresh_word_rows(int $crossduelid, string $rawwordlist): voi
 function crossduel_add_instance($data, $mform) {
     global $DB;
 
+    $data->intelligenthints = 1;
     $data->timecreated = time();
     $data->timemodified = time();
     $data->layoutapproved = 0;
@@ -179,7 +177,8 @@ function crossduel_update_instance($data, $mform) {
 
     if ($hasgames || $hasattempts) {
         throw new moodle_exception(
-            'This Cross Duel activity already contains learner play data and can no longer be edited safely. Please duplicate or create a new activity instead.'
+            'This Cross Duel activity already contains learner play data and can no longer be edited safely. ' .
+            'Please duplicate or create a new activity instead.'
         );
     }
 
@@ -217,7 +216,7 @@ function crossduel_delete_instance($id) {
 
     if ($games) {
         $gameids = array_keys($games);
-        list($insql, $params) = $DB->get_in_or_equal($gameids);
+        [$insql, $params] = $DB->get_in_or_equal($gameids);
 
         $DB->delete_records_select('crossduel_move', "gameid $insql", $params);
     }
@@ -225,7 +224,7 @@ function crossduel_delete_instance($id) {
     $attempts = $DB->get_records('crossduel_attempt', ['crossduelid' => $crossduel->id]);
     if ($attempts) {
         $attemptids = array_keys($attempts);
-        list($insql, $params) = $DB->get_in_or_equal($attemptids);
+        [$insql, $params] = $DB->get_in_or_equal($attemptids);
 
         $DB->delete_records_select('crossduel_attempt_word', "attemptid $insql", $params);
     }
@@ -319,7 +318,26 @@ function crossduel_get_user_grade_record(stdClass $crossduel, int $userid): ?std
         return null;
     }
 
-    $percentage = crossduel_get_user_solved_percentage((int)$crossduel->id, $userid);
+    global $DB;
+
+    $completed = $DB->record_exists_select(
+        'crossduel_game',
+        'crossduelid = ? AND status = ? AND (playera = ? OR playerb = ?)',
+        [$crossduel->id, 'completed', $userid, $userid]
+    );
+    $percentage = $completed ? 100.0 : crossduel_get_user_solved_percentage((int)$crossduel->id, $userid);
+    return crossduel_make_grade($userid, $percentage, $maxgrade);
+}
+
+/**
+ * Build an award for either grading path.
+ *
+ * @param int $userid Learner identifier.
+ * @param float $percentage Percentage earned.
+ * @param float $maxgrade Grade maximum.
+ * @return stdClass
+ */
+function crossduel_make_grade(int $userid, float $percentage, float $maxgrade): stdClass {
     $rawgrade = round(($percentage / 100.0) * $maxgrade, 2);
 
     $grade = new stdClass();
@@ -420,22 +438,38 @@ function crossduel_update_grades($crossduel, $userid = 0) {
         return;
     }
 
-    $attempts = $DB->get_records('crossduel_attempt', ['crossduelid' => $crossduel->id]);
-
-    if (!$attempts) {
+    $maxgrade = (float)($crossduel->grade ?? 100);
+    if ($maxgrade <= 0) {
         crossduel_grade_item_update($crossduel);
         return;
     }
 
+    // Group solo answers once, including attempts with no correct answers.
+    $sql = "SELECT a.userid, COUNT(aw.id) AS solved
+              FROM {crossduel_attempt} a
+         LEFT JOIN {crossduel_attempt_word} aw ON aw.attemptid = a.id AND aw.issolved = 1
+             WHERE a.crossduelid = ? AND a.userid > 0
+          GROUP BY a.userid";
+    $counts = $DB->get_records_sql_menu($sql, [$crossduel->id]);
+    $total = crossduel_count_approved_words($crossduel->id);
     $grades = [];
-
-    foreach ($attempts as $attempt) {
-        $grade = crossduel_get_user_grade_record($crossduel, (int)$attempt->userid);
-
-        if ($grade !== null) {
-            $grades[(int)$attempt->userid] = $grade;
-        }
+    foreach ($counts as $id => $count) {
+        $percentage = $total > 0 ? 100.0 * $count / $total : 0.0;
+        $grades[$id] = crossduel_make_grade((int)$id, $percentage, $maxgrade);
     }
 
-    crossduel_grade_item_update($crossduel, $grades);
+    // Completed partnerships take precedence. Ignore anonymised player identifiers.
+    $sql = "SELECT playera AS userid
+              FROM {crossduel_game}
+             WHERE crossduelid = ? AND status = ? AND playera > 0
+             UNION
+            SELECT playerb AS userid
+              FROM {crossduel_game}
+             WHERE crossduelid = ? AND status = ? AND playerb > 0";
+    $params = [$crossduel->id, 'completed', $crossduel->id, 'completed'];
+    foreach ($DB->get_fieldset_sql($sql, $params) as $id) {
+        $grades[$id] = crossduel_make_grade((int)$id, 100.0, $maxgrade);
+    }
+
+    crossduel_grade_item_update($crossduel, $grades ?: null);
 }

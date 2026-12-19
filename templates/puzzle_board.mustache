@@ -20,7 +20,22 @@
 
     @copyright 2026 Johan Venter
     @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+
+    Example context (json):
+    {
+        "hasmatrix": true,
+        "matrix": [
+            {
+                "cells": [
+                    {
+                        "isempty": true
+                    }
+                ]
+            }
+        ]
+    }
 }}
+
 {{!
 
     Context variables:
@@ -37,7 +52,7 @@
             {{boardnote}}
         </p>
 
-        <table class="crossduel-grid">
+        <table class="crossduel-grid" aria-label="{{#str}} yourpuzzleboard, crossduel {{/str}}">
             {{#matrix}}
                 <tr>
                     {{#cells}}

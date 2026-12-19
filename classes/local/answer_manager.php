@@ -24,8 +24,6 @@
 
 namespace mod_crossduel\local;
 
-defined('MOODLE_INTERNAL') || die();
-
 use core_text;
 use stdClass;
 
@@ -33,12 +31,24 @@ use stdClass;
  * Answer helper logic for Cross Duel.
  */
 class answer_manager {
-
+    /**
+     * Convert the answer to uppercase and strip non-alphanumeric characters.
+     *
+     * @param string $answer
+     * @return string
+     */
     public static function normalize_answer(string $answer): string {
         $normalized = core_text::strtoupper(trim($answer));
         return preg_replace('/[^[:alnum:]]/u', '', $normalized);
     }
 
+    /**
+     * Locate a word in the approved layout by identifier.
+     *
+     * @param array $layoutrows
+     * @param int $wordid
+     * @return stdClass|null
+     */
     public static function find_target_row(array $layoutrows, int $wordid): ?stdClass {
         foreach ($layoutrows as $row) {
             if ((int)$row->wordid === $wordid) {
@@ -49,6 +59,13 @@ class answer_manager {
         return null;
     }
 
+    /**
+     * Compare a submitted answer with the normalised target.
+     *
+     * @param string $submittedanswer
+     * @param stdClass $targetrow
+     * @return bool
+     */
     public static function is_correct(string $submittedanswer, stdClass $targetrow): bool {
         return self::normalize_answer($submittedanswer) === (string)$targetrow->normalizedword;
     }

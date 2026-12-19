@@ -1,33 +1,5 @@
-<?php
-// This file is part of Moodle - http://moodle.org/
-//
-// Moodle is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, either version 3 of the License, or
-// (at your option) any later version.
-//
-// Moodle is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License for more details.
-//
-// You should have received a copy of the GNU General Public License
-// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
-
-/**
- * [Short description of what this file does]
- *
- * @package    mod_crossduel
- * @author     Johan Venter <johan@myfutureway.co.za>
- * @copyright  2026 Johan Venter
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- */
-
-
-
-
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/crossduel/db" VERSION="2026040101" COMMENT="XMLDB file for mod_crossduel"
+<XMLDB PATH="mod/crossduel/db" VERSION="2026121701" COMMENT="XMLDB file for mod_crossduel"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -43,6 +15,7 @@
 
                 <FIELD NAME="wordlist" TYPE="text" NOTNULL="false" COMMENT="Raw teacher-entered word list in word|clue format"/>
                 <FIELD NAME="revealpercent" TYPE="number" LENGTH="5" DECIMALS="2" NOTNULL="true" DEFAULT="10.00" COMMENT="Percentage of letters revealed before play begins"/>
+                <FIELD NAME="intelligenthints" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Use balanced opening hints instead of the original first-letter rule"/>
                 <FIELD NAME="passpercentage" TYPE="number" LENGTH="5" DECIMALS="2" NOTNULL="true" DEFAULT="60.00" COMMENT="Passing percentage required for success"/>
                 <FIELD NAME="grade" TYPE="number" LENGTH="10" DECIMALS="2" NOTNULL="true" DEFAULT="100.00" COMMENT="Maximum grade for the activity"/>
 

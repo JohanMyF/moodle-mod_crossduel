@@ -13,8 +13,15 @@ It supports both single-player practice and pseudo-real-time multiplayer gamepla
 - Teacher preview and approval of generated layouts
 - Configurable reveal percentage and pass threshold
 - Gradebook integration
-- Works asynchronously — players do not need to be online at the same time
+- Players can resume a saved game. Arrange to be online together for the invitation.
 - Safe single-player mode for practice and testing
+
+
+### Opening hints
+
+New activities count each occupied square once. The percentage rounds to the nearest whole square, with halves rounded up. A small board can start with zero hints. Starting letters have priority. Extra hints rotate among words and are spaced along each answer. A square stays hidden if revealing it would complete any answer at the start. This can reduce the actual count.
+
+The same board and percentage give both learners the same hints after reload. Solving a clue reveals all of its letters, including crossings. Existing activities and restored older backups keep their original hint rule.
 
 ---
 
@@ -33,7 +40,7 @@ loop|A repeated sequence of instructions
 - One entry per line
 - Use a single | to separate word and clue
 - Blank lines are ignored
-- Recommended maximum: 50 entries
+- Maximum of 50 entries. Check the preview for words that could not be placed.
 - Simple single words work best for layout generation
 
 ---
@@ -52,75 +59,24 @@ loop|A repeated sequence of instructions
 
 - Players take turns solving words
 - Each correct answer reveals part of the shared crossword
+- Across and Down clues starting on the same square share its number. Gaps in the numbering are intentional.
 - Progress is saved between sessions
 - The game ends when all words are solved or conditions are met
 
 ---
 
-## ⚙️ Installation
+## Installation and upgrades
 
-1. Copy the plugin to:
-   /mod/crossduel
+Cross Duel 0.3 Stable (build 2026121902). Back up the database, Moodle data and code together before upgrading. Use Moodle’s plugin installer or replace the plugin directory under the active Moodle mod directory. Keep the folder name crossduel. Complete the upgrade through Site administration > Notifications. Never uninstall the previous activity to upgrade it.
 
-2. Visit:
-   Site administration → Notifications
+Check the plugin directory listing for verified Moodle versions. The minimum in version.php is an installation requirement. Compatibility results apply only to the combinations tested.
 
-3. Complete installation
+## Privacy and implementation
 
----
+The activity stores attempts, answers, participation and moves. It implements Moodle’s Privacy API. Multiplayer state polling uses a Moodle external service. Rendering uses Mustache templates. The details panel uses the browser’s native disclosure control.
 
-## 🧪 Compatibility
+## Licence and author
 
-- Moodle 4.4+  
-- Moodle 5.x (tested on 5.1.x)
+GNU GPL v3 or later. See https://www.gnu.org/licenses/gpl-3.0.html
 
----
-
-## 🔐 Privacy
-
-This plugin stores user activity data including:
-- attempts
-- answers
-- game participation
-- moves
-
-It implements the Moodle Privacy API and supports data export and deletion.
-
----
-
-## ⚠️ Notes for Reviewers
-
-- Uses pseudo-real-time polling for multiplayer gameplay  
-- AJAX currently implemented via view.php routing  
-- Designed to migrate to External Services in future iteration  
-
----
-
-## 🛠 Development Notes
-
-- Built with a cPanel-first workflow (no CLI required)
-- Designed to be understandable and modifiable by non-specialist developers
-- Emphasis on clean, incremental compliance with Moodle standards
-
----
-
-## 📄 License
-
-GNU GPL v3 or later  
-http://www.gnu.org/copyleft/gpl.html
-
----
-
-## 👤 Author
-
-Johan Venter  
-johan@myfutureway.co.za
-
----
-
-## 🚀 Roadmap (optional future improvements)
-
-- Migration to External Services (AJAX modernization)
-- AMD + Mustache UI layer
-- Enhanced layout generation heuristics
-- Real-time (WebSocket) option
+Johan Venter

@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * [Short description of what this file does]
+ * CrossDuel backup and restore definitions.
  *
  * @package    mod_crossduel
  * @author     Johan Venter <johan@myfutureway.co.za>
@@ -23,21 +23,17 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-defined('MOODLE_INTERNAL') || die();
 
 /**
  * Structure step to back up one Cross Duel activity.
  */
 class backup_crossduel_activity_structure_step extends backup_activity_structure_step {
-
     /**
      * Define the structure of the backup data for this activity.
      *
      * @return backup_nested_element
      */
     protected function define_structure() {
-        // No userinfo is included in this first implementation.
-
         // Main activity element.
         $crossduel = new backup_nested_element('crossduel', ['id'], [
             'name',
@@ -45,6 +41,7 @@ class backup_crossduel_activity_structure_step extends backup_activity_structure
             'introformat',
             'wordlist',
             'revealpercent',
+            'intelligenthints',
             'passpercentage',
             'grade',
             'layoutapproved',
@@ -86,6 +83,49 @@ class backup_crossduel_activity_structure_step extends backup_activity_structure
         $crossduel->set_source_table('crossduel', ['id' => backup::VAR_ACTIVITYID]);
         $word->set_source_table('crossduel_word', ['crossduelid' => backup::VAR_PARENTID]);
         $layoutslot->set_source_table('crossduel_layoutslot', ['crossduelid' => backup::VAR_PARENTID]);
+
+        // Add history only when Moodle includes this activity's user data.
+        if ($this->get_setting_value('userinfo')) {
+            $attempts = new backup_nested_element('attempts');
+            $attempt = new backup_nested_element('attempt', ['id'], [
+                'userid', 'status', 'timecreated', 'timemodified',
+            ]);
+            $answers = new backup_nested_element('answers');
+            $answer = new backup_nested_element('answer', ['id'], [
+                'wordid', 'issolved', 'useranswer', 'timeanswered',
+            ]);
+            $games = new backup_nested_element('games');
+            $game = new backup_nested_element('game', ['id'], [
+                'playera', 'playerb', 'horizontalplayer', 'verticalplayer', 'currentturn',
+                'status', 'boardstatejson', 'revealedcellsjson', 'solvedwordsjson',
+                'playerascore', 'playerbscore', 'lastmove', 'lastplayer', 'lastmovetime',
+                'timecreated', 'timemodified',
+            ]);
+            $moves = new backup_nested_element('moves');
+            $move = new backup_nested_element('move', ['id'], [
+                'userid', 'wordid', 'direction', 'submittedanswer', 'correct',
+                'pointsawarded', 'movesummary', 'timecreated',
+            ]);
+
+            $crossduel->add_child($attempts);
+            $attempts->add_child($attempt);
+            $attempt->add_child($answers);
+            $answers->add_child($answer);
+            $crossduel->add_child($games);
+            $games->add_child($game);
+            $game->add_child($moves);
+            $moves->add_child($move);
+
+            $attempt->set_source_table('crossduel_attempt', ['crossduelid' => backup::VAR_ACTIVITYID], 'id ASC');
+            $answer->set_source_table('crossduel_attempt_word', ['attemptid' => backup::VAR_PARENTID], 'id ASC');
+            $game->set_source_table('crossduel_game', ['crossduelid' => backup::VAR_ACTIVITYID], 'id ASC');
+            $move->set_source_table('crossduel_move', ['gameid' => backup::VAR_PARENTID], 'id ASC');
+            $attempt->annotate_ids('user', 'userid');
+            $move->annotate_ids('user', 'userid');
+            foreach (['playera', 'playerb', 'horizontalplayer', 'verticalplayer', 'currentturn', 'lastplayer'] as $field) {
+                $game->annotate_ids('user', $field);
+            }
+        }
 
         // Related files for the intro editor.
         $crossduel->annotate_files('mod_crossduel', 'intro', null);

@@ -1,0 +1,433 @@
+name: CrossDuel - Operation Examination Hall
+on:
+  push:
+    branches: [qa-0.3]
+    paths:
+      - '.github/workflows/examination-hall.yml'
+      - 'classes/external/*.php'
+      - 'classes/local/*.php'
+      - 'view.php'
+      - 'lib.php'
+      - 'version.php'
+      - 'db/install.xml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: 80 learners, 40 pairs and 20 clues
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: testroot
+          MARIADB_DATABASE: moodle
+          MARIADB_USER: moodle
+          MARIADB_PASSWORD: disposable
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: plugin
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: moodle/moodle
+          ref: MOODLE_502_STABLE
+          path: moodle
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, dom, gd, iconv, intl, mbstring, mysqli, simplexml, soap, sodium, xml, xmlreader, xmlwriter, zip, exif
+          ini-values: max_input_vars=5000, memory_limit=512M
+          coverage: none
+      - name: Set and verify UTF-8 on the disposable Moodle database
+        env:
+          DB_CONTAINER: ${{ job.services.mariadb.id }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          db() {
+            docker exec -e MYSQL_PWD=disposable "$DB_CONTAINER" mariadb -umoodle --batch --skip-column-names moodle -e "$1"
+          }
+          settings="SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()"
+          echo "Before: $(db "$settings")" | tee evidence/database.txt
+          db "ALTER DATABASE moodle CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+          after=$(db "$settings")
+          echo "After: $after" | tee -a evidence/database.txt
+          [[ "$after" == $'utf8mb4\tutf8mb4_unicode_ci' ]]
+      - name: Install an isolated Moodle 5.2 site with this plugin
+        working-directory: moodle
+        run: |
+          mkdir -p public/mod/crossduel
+          rsync -a --exclude='.git' --exclude='.github' ../plugin/ public/mod/crossduel/
+          composer install --no-dev --no-interaction --prefer-dist --no-progress
+          installer=admin/cli/install.php
+          if [ ! -f "$installer" ]; then installer=public/admin/cli/install.php; fi
+          php "$installer" --non-interactive --agree-license --lang=en \
+            --wwwroot=http://127.0.0.1:8090 --dataroot="$RUNNER_TEMP/site-data" \
+            --dbtype=mariadb --dbhost=127.0.0.1 --dbname=moodle --dbuser=moodle --dbpass=disposable \
+            --fullname="CrossDuel laboratory" --shortname=Lab --adminuser=admin \
+            --adminpass="Aa1!$(openssl rand -hex 18)" --adminemail=admin@example.com
+      - name: Prepare 80 synthetic learners in one crossword
+        run: |
+          pass="Aa1!$(openssl rand -hex 15)"
+          echo "::add-mask::$pass"
+          echo "LEARNER_PASS=$pass" >> "$GITHUB_ENV"
+          export LEARNER_PASS="$pass"
+          cat > fixture.php <<'PHP'
+          <?php
+          define('CLI_SCRIPT', true);
+          require __DIR__ . '/moodle/public/config.php';
+          require_once($CFG->dirroot . '/course/lib.php');
+          require_once($CFG->dirroot . '/course/modlib.php');
+          require_once($CFG->dirroot . '/user/lib.php');
+          \core\session\manager::set_user(get_admin());
+          set_config('enabled', 0, 'tool_usertours');
+          set_config('noemailever', 1);
+          $course = create_course((object)[
+              'fullname' => 'Animal science', 'shortname' => 'C1', 'category' => 1,
+              'visible' => 1, 'format' => 'topics',
+          ]);
+          $manual = enrol_get_plugin('manual');
+          $instance = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+          $role = $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+          $learnerpass = getenv('LEARNER_PASS');
+          if (!$learnerpass) {
+              throw new RuntimeException('Missing temporary learner password.');
+          }
+          $ids = [];
+          for ($i = 0; $i < 80; $i++) {
+              $name = 'student' . $i;
+              $surname = 'Learner';
+              $id = user_create_user((object)[
+                  'username' => $name, 'firstname' => ucfirst($name), 'lastname' => $surname,
+                  'email' => $name . '@example.com', 'confirmed' => 1, 'auth' => 'manual',
+                  'mnethostid' => $CFG->mnet_localhost_id, 'password' => $learnerpass,
+              ], true);
+              $user = $DB->get_record('user', ['id' => $id], '*', MUST_EXIST);
+              if (!$user->confirmed || $user->suspended || $user->auth !== 'manual') {
+                  throw new RuntimeException("Unexpected account settings for $name.");
+              }
+              if (!validate_internal_user_password($user, $learnerpass)) {
+                  echo "Initial password was not set correctly for $name. Setting via Moodle's manual auth plugin.\n";
+                  get_auth_plugin('manual')->user_update_password($user, $learnerpass);
+                  $user = $DB->get_record('user', ['id' => $id], '*', MUST_EXIST);
+                  if (!validate_internal_user_password($user, $learnerpass)) {
+                      throw new RuntimeException("Test account setup failed for $name.");
+                  }
+              }
+              $ids[] = (int)$id;
+              $manual->enrol_user($instance, $id, $role);
+          }
+          $cm = add_moduleinfo((object)[
+              'course' => $course->id, 'modulename' => 'crossduel',
+              'module' => $DB->get_field('modules', 'id', ['name' => 'crossduel'], MUST_EXIST),
+              'section' => 0, 'visible' => 1, 'groupmode' => 0, 'groupingid' => 0,
+              'name' => 'Animal crossword - 20 clues', 'intro' => 'Take turns.', 'introformat' => FORMAT_HTML,
+              'wordlist' => "EAGLE|Bird of prey with a hooked beak and powerful talons\nWHALE|Marine mammal that breathes through a blowhole\nGECKO|Small lizard known for climbing smooth walls\nOTTER|Playful aquatic mammal that often eats shellfish\nRAVEN|Large black bird associated with a poem by Edgar Allan Poe\nBISON|Shaggy wild cattle of the North American plains\nKOALA|Australian marsupial that feeds mainly on eucalyptus leaves\nHORSE|Hoofed animal ridden by a jockey\nGOOSE|Waterbird whose young are called goslings\nHYENA|African carnivore with powerful jaws and a distinctive laughing call\nCAMEL|Desert mammal that stores fat in its humps\nSNAKE|Legless reptile with a forked tongue\nLAMB|Young sheep\nKIWI|Flightless New Zealand bird with nostrils near the tip of its bill\nFOAL|Young member of the horse family\nCRAB|Ten-legged crustacean famous for walking sideways\nMINK|Semi-aquatic relative of the weasel prized for its fur\nWOLF|Wild canine that hunts in packs and howls\nCARP|Freshwater fish whose ornamental varieties include koi\nLYNX|Wild cat with tufted ears and a short tail", 'grade' => 80, 'passpercentage' => 75, 'revealpercent' => 10,
+          ], $course);
+          require_once($CFG->dirroot . '/mod/crossduel/lib.php');
+          require_once($CFG->dirroot . '/mod/crossduel/locallib.php');
+          $activity = $DB->get_record('crossduel', ['id'=>$cm->instance], '*', MUST_EXIST);
+          $entries = crossduel_preview_parse_wordlist($activity->wordlist);
+          $draft = crossduel_generate_draft_layout($entries);
+          if (count($draft['placed']) !== 20 || $draft['skipped']) {
+              throw new RuntimeException('The generator must place all 20 words.');
+          }
+          crossduel_preview_save_approved_layout($activity, $draft);
+          $rows = \mod_crossduel\local\puzzle_manager::get_approved_layout_rows($activity->id);
+          $plan = [];
+          foreach ($rows as $row) {
+              $plan[$row->wordid] = ['word'=>$row->normalizedword,'direction'=>$row->direction,'clue'=>$row->cluetext];
+          }
+          $counts = array_count_values(array_column($plan,'direction'));
+          if (count($plan)!==20 || ($counts['H']??0)!==10 || ($counts['V']??0)!==10) {
+              throw new RuntimeException('Expected ten Across and ten Down.');
+          }
+          file_put_contents('plan.json', json_encode($plan, JSON_THROW_ON_ERROR));
+          file_put_contents('evidence/layout.json', json_encode($draft['placed'], JSON_PRETTY_PRINT));
+          file_put_contents('evidence/revision.txt', getenv('GITHUB_SHA'));
+          file_put_contents(__DIR__ . '/courseid.txt', (string)$course->id);
+          file_put_contents(__DIR__ . '/cmid.txt', (string)$cm->coursemodule);
+          file_put_contents(__DIR__ . '/ids.json', json_encode($ids));
+          file_put_contents(__DIR__ . '/cmid.txt', (string)$cm->coursemodule);
+          PHP
+          php fixture.php
+          cat > contexts.php <<'PHP'
+          <?php
+          define('CLI_SCRIPT', true);
+          require __DIR__ . '/moodle/config.php';
+          $phase = $argv[1];
+          $report = [];
+          $inspect = function() use ($DB) {
+              return array_values($DB->get_records_sql("SELECT id, contextlevel, instanceid, depth
+                  FROM {context} WHERE path IS NULL OR path = '' OR depth < 1"));
+          };
+          $report['initialinvalid'] = $inspect();
+          $missing = function() use ($DB) {
+              return array_values($DB->get_records_sql("SELECT cm.id, cm.course, m.name
+                  FROM {course_modules} cm JOIN {modules} m ON m.id = cm.module
+                  LEFT JOIN {context} c ON c.instanceid = cm.id AND c.contextlevel = :level
+                  WHERE c.id IS NULL ORDER BY cm.id", ['level' => CONTEXT_MODULE]));
+          };
+          $report['missingmodules'] = $missing();
+          if ($phase === 'before') {
+              foreach ($report['missingmodules'] as $module) {
+                  context_module::instance((int)$module->id);
+              }
+              foreach (json_decode(file_get_contents('ids.json')) as $uid) {
+                  context_user::instance($uid);
+              }
+              context_course::instance((int)file_get_contents('courseid.txt'));
+              context_module::instance((int)file_get_contents('cmid.txt'));
+              context_helper::build_all_paths();
+          }
+          $report['remainingmodules'] = $missing();
+          $report['remaininginvalid'] = $inspect();
+          $report['contexts'] = array_values($DB->get_records('context', [], 'id', 'id,contextlevel,instanceid,depth'));
+          file_put_contents("evidence/contexts-$phase.json", json_encode($report, JSON_THROW_ON_ERROR));
+          if ($report['remaininginvalid'] || $report['remainingmodules']) {
+              throw new RuntimeException('Incomplete Moodle context paths');
+          }
+          PHP
+          php contexts.php before
+      - name: Check gameplay, timing and stored grades on loopback
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          git -C moodle rev-parse HEAD > evidence/moodle-commit.txt
+          php -v > evidence/php.txt
+          cat > check.php <<'PHP'
+          <?php
+          define('CLI_SCRIPT', true);
+          require __DIR__ . '/moodle/public/config.php';
+          $cm = get_coursemodule_from_id('crossduel', (int)file_get_contents(__DIR__ . '/cmid.txt'), 0, false, MUST_EXIST);
+          $item = $DB->get_field('grade_items', 'id', ['courseid' => $cm->course, 'itemmodule' => 'crossduel',
+              'itemtype' => 'mod', 'iteminstance' => $cm->instance, 'itemnumber' => 0], MUST_EXIST);
+          echo json_encode([
+              'games' => array_values($DB->get_records('crossduel_game', [], 'id', 'id,playera,playerb,status')),
+              'moves' => array_values($DB->get_records('crossduel_move', [], 'id', 'id,gameid,userid,wordid,correct')),
+              'grades' => $DB->get_records_menu('grade_grades', ['itemid' => $item], '', 'userid,rawgrade'),
+          ], JSON_THROW_ON_ERROR);
+          PHP
+          php -l check.php
+          cat > hall.py <<'PYTHON'
+          import concurrent.futures as cf, csv, http.cookiejar, json, math, os, re, statistics, subprocess, threading, time
+          import urllib.request as web
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from pathlib import Path
+
+          base = 'http://127.0.0.1:8090'
+          out = Path('evidence')
+          ids = list(map(int, json.loads(Path('ids.json').read_text())))
+          cm = int(Path('cmid.txt').read_text())
+          assert len(set(ids)) == len(ids) == 80
+          clients, results, issues, observations = {}, [], [], []
+          lock = threading.Lock()
+          active = 0
+          clock = time.perf_counter
+          origin = clock()
+          class Local(web.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, url):
+                  if not url.startswith(base + '/'):
+                      raise ValueError('Off-site redirect blocked')
+                  return super().redirect_request(req, fp, code, msg, headers, url)
+
+          def login(i):
+              jar = http.cookiejar.CookieJar()
+              op = web.build_opener(web.ProxyHandler({}), web.HTTPCookieProcessor(jar), Local())
+              url = base + '/login/index.php'
+              page = op.open(url, timeout=45).read().decode()
+              token = re.search(r'name="logintoken"[^>]*value="([^"]+)"', page)
+              if not token:
+                  raise RuntimeError('No Moodle login token')
+              data = dict(username='student'+str(i%80), password=os.environ['LEARNER_PASS'], logintoken=token[1])
+              response = op.open(url, urlencode(data).encode(), timeout=60)
+              html = response.read().decode()
+              key = re.search(r'"sesskey"\s*:\s*"([a-zA-Z0-9]+)"', html)
+              if '/login/index.php' in response.url or not key or 'loggedinasguest' in html:
+                  raise RuntimeError('Session setup failed for learner '+str(i%80))
+              clients[i] = op, key[1]
+
+          view=base+'/mod/crossduel/view.php?id='+str(cm)
+          plan=json.loads(Path('plan.json').read_text())
+          words={axis:[(int(k),v['word']) for k,v in plan.items() if v['direction']==axis] for axis in ['H','V']}
+          assert len(words['H'])==len(words['V'])==10
+          def snapshot(label):
+              data=json.loads(subprocess.check_output(['php','check.php']))
+              (out/(label+'.json')).write_text(json.dumps(data,indent=2))
+              return data
+          def check(condition,msg):
+              if not condition:
+                  issues.append(msg)
+                  print('FAIL',msg,flush=True)
+          def wave(label,jobs):
+              if not jobs:return
+              barrier=threading.Barrier(len(jobs))
+              def one(job):
+                  i,params=job
+                  op,key=clients[i]
+                  body=None if params is None else urlencode(dict(params,sesskey=key)).encode()
+                  barrier.wait(timeout=30)
+                  start=clock()
+                  status='ok'
+                  try:
+                      with op.open(view,body,timeout=90) as response:
+                          html=response.read()
+                          if b'crossduel-shell' not in html or '/login/' in response.url:
+                              status='Unexpected response'
+                  except HTTPError as e:
+                      status='HTTP '+str(e.code)
+                      # Keep only Moodle error codes, never raw pages or session details.
+                      import re
+                      codes=re.findall(r'error/(?:moodle/)?([a-zA-Z0-9_]+)',e.read().decode(errors='replace'))
+                      if codes:status+=' '+','.join(sorted(set(codes))[:3])
+                  except Exception as e:
+                      status=type(e).__name__
+                  end=clock()
+                  return [label,i,round(start-origin,5),round(end-origin,5),round(1000*(end-start),2),status]
+              with cf.ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+                  rows=list(pool.map(one,jobs))
+              results.extend(rows)
+              for r in rows:check(r[-1]=='ok',f'{label} session {r[1]}: {r[-1]}')
+              print(label,len(rows),'requests',flush=True)
+          def invite(a,b):return (a,dict(inviteplayer='Invite',inviteuserid=ids[b]))
+          def answer(i,axis,r):
+              wordid,word=words[axis][r]
+              return i,dict(submitmultiplayeranswer='Submit',wordid=wordid,useranswer=word)
+          def cohort(first,race):
+              group='reciprocal' if race else 'ordinary'
+              pairs=[(i,i+1) for i in range(first,first+40,2)]
+              wave(group+'-open',[(i,None) for i in range(first,first+40)])
+              jobs=[]
+              for a,b in pairs:
+                  jobs.append(invite(a,b))
+                  if race:jobs.append(invite(b,a))
+              wave(group+'-invites',jobs)
+              games=snapshot(group+'-invites')['games']
+              valid=[]
+              for a,b in pairs:
+                  matches=[g for g in games if {int(g['playera']),int(g['playerb'])}=={ids[a],ids[b]}]
+                  check(len(matches)==1,f'{group} pair {a}/{b} expected 1 invitation, got {len(matches)}')
+                  if len(matches)!=1:continue
+                  g=matches[0]
+                  valid.append((ids.index(int(g['playera'])),ids.index(int(g['playerb'])),int(g['id'])))
+              wave(group+'-accept',[(b,dict(acceptinvite='Accept',gameid=g)) for a,b,g in valid])
+              for r in range(10):
+                  wave(group+'-across-'+str(r+1),[answer(a,'H',r) for a,b,g in valid])
+                  wave(group+'-down-'+str(r+1),[answer(b,'V',r) for a,b,g in valid])
+              return valid
+          def audit(valid):
+              data=snapshot('final')
+              grades=data['grades']
+              check(len(data['games'])==40,'Expected 40 games, got '+str(len(data['games'])))
+              check(len(data['moves'])==800,'Expected 800 moves, got '+str(len(data['moves'])))
+              for a,b,gid in valid:
+                  g=next(g for g in data['games'] if int(g['id'])==gid)
+                  check(g['status']=='completed',f'Game {gid} incomplete')
+                  actual=[(int(m['userid']),int(m['wordid']),int(m['correct'])) for m in data['moves'] if int(m['gameid'])==gid]
+                  expected=[(ids[i],words[axis][r][0],1) for r in range(10) for i,axis in [(a,'H'),(b,'V')]]
+                  check(actual==expected,f'Game {gid} unexpected turn sequence or duplicate move')
+                  for i in (a,b):
+                      check(float(grades.get(str(ids[i])) or 0)==80,f'Learner {i} missing full credit')
+              check(len(valid)==40,'Some pairs could not safely proceed after invitation checks')
+              check(sum(float(v or 0)==80 for v in grades.values())==80,'Expected 80 full grades')
+              observations.append(f"Games: {len(data['games'])}/40. Moves: {len(data['moves'])}/800. Full marks: {sum(float(v or 0)==80 for v in grades.values())}/80.")
+          phase='Moodle login and dashboard setup'
+          try:
+              # Establish independent sessions serially. No CrossDuel page is opened in this phase.
+              for learner in range(80):
+                  login(learner)
+              if len(clients)!=80:raise RuntimeError('Missing learner sessions')
+              observations.append('All 80 learner sessions prepared sequentially before simultaneous activity requests.')
+              phase='ordinary invitations and gameplay' 
+              ordinary=cohort(0,False)
+              phase='reciprocal invitations and gameplay'
+              reciprocal=cohort(40,True)
+              phase='final database audit'
+              audit(ordinary+reciprocal)
+          except Exception as ex:
+              issues.append(f'Exercise stopped during {phase} after {len(clients)} successful logins and {len(results)} recorded activity requests. Error {type(ex).__name__}')
+              raise
+          finally:
+              with (out/'requests.csv').open('w') as f:
+                  w=csv.writer(f); w.writerow(['wave','learner','start_s','end_s','ms','result']);w.writerows(results)
+              check(len(results)==980,'Expected 980 activity requests')
+              summary=['# CrossDuel Examination Hall',os.environ['GITHUB_SHA'],*observations,
+                  'Simultaneous client requests do not prove simultaneous database writes.',
+                  'Pairs with ambiguous invitations are excluded from subsequent moves.',
+                  'Findings: '+str(len(issues)),*issues]
+              (out/'summary.md').write_text('\n\n'.join(summary))
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write('\n\n'.join(summary))
+          if issues:raise SystemExit('Review evidence/summary.md')
+          PYTHON
+          # Use the disposable runner only. Log diagnostics privately, never display them to clients.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('moodle/config.php')
+          if not p.exists(): p=Path('moodle/public/config.php')
+          s=p.read_text()
+          i=s.rfind('require_once')
+          if i<0: raise RuntimeError('Missing Moodle bootstrap')
+          p.write_text(s[:i]+"$CFG->debug = 32767;\n$CFG->debugdisplay = 0;\n"+s[i:])
+          PY
+          configfile=moodle/config.php
+          if [[ ! -f "$configfile" ]]; then configfile=moodle/public/config.php; fi
+          cat >> "$configfile" <<'PHP'
+
+          if (PHP_SAPI === 'cli-server') {
+              $originalhandler = set_exception_handler(function(Throwable $exception) use (&$originalhandler) {
+                  $reason = preg_replace('/[^A-Za-z0-9_]/', '', $exception->errorcode ?? 'unknown');
+                  error_log('HallFailure ' . get_class($exception) . ' ' . $reason . ' ' .
+                      basename($exception->getFile()) . ':' . $exception->getLine());
+                  foreach (array_slice($exception->getTrace(), 0, 10) as $frame) {
+                      error_log('HallFrame ' . basename($frame['file'] ?? '') . ':' . ($frame['line'] ?? 0));
+                  }
+                  if (is_callable($originalhandler)) {
+                      $originalhandler($exception);
+                  } else {
+                      http_response_code(500);
+                      exit;
+                  }
+              });
+          }
+          PHP
+          PHP_CLI_SERVER_WORKERS=8 setsid php -d log_errors=1 -d display_errors=0 -d opcache.enable_cli=1 -S 127.0.0.1:8090 -t moodle/public >server.log 2>&1 &
+          server=$!
+          trap 'kill -- -"$server" 2>/dev/null || true' EXIT
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:8090/login/index.php -o /dev/null
+          rc=0
+          python3 hall.py || rc=$?
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,os
+          lines=Path('server.log').read_text(errors='replace').splitlines()
+          keep=[]
+          for line in lines:
+              if not re.search(r'HallFailure|HallFrame|PHP (Fatal error|Warning|Parse error)|\[[45]\d\d\]:|exception|error code|debug info|deadlock|duplicate entry|lock wait|line \d+ of .+\.php',line,re.I):continue
+              if re.search(r'cookie|password|token|sesskey|authorization|sessionid|login/index.php|\b(SELECT|INSERT|DELETE|UPDATE)\b',line,re.I):continue
+              line=line.replace(os.environ['LEARNER_PASS'],'[redacted]').split('?')[0]
+              keep.append(line[:350])
+          Path('evidence/server-errors.txt').write_text('\n'.join(keep[-200:])+'\n')
+          PY
+          php contexts.php after
+          exit "$rc"
+      - name: Save results even if a check failed
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: CrossDuel-Examination-Hall
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: warn

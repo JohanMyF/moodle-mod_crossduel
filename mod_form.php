@@ -30,7 +30,6 @@ require_once($CFG->dirroot . '/course/moodleform_mod.php');
  * Activity settings form for Cross Duel.
  */
 class mod_crossduel_mod_form extends moodleform_mod {
-
     /**
      * Defines the form.
      *
@@ -148,7 +147,7 @@ class mod_crossduel_mod_form extends moodleform_mod {
                     break;
                 }
 
-                list($word, $clue) = array_map('trim', explode('|', $line, 2));
+                [$word, $clue] = array_map('trim', explode('|', $line, 2));
 
                 if ($word === '' || $clue === '') {
                     $errors['wordlist'] = get_string('invalidwordformat', 'crossduel');
