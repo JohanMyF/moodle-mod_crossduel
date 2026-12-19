@@ -175,6 +175,26 @@ class puzzle_manager {
     }
 
     /**
+     * Give clues sharing a starting square its board number for display only.
+     *
+     * @param array $layoutrows Approved slots in original placement order.
+     * @return array Copies with original keys and word IDs, ordered by displayed number.
+     */
+    public static function get_display_rows(array $layoutrows): array {
+        $numbers = self::get_startcell_numbers($layoutrows);
+        $displayrows = [];
+        foreach ($layoutrows as $id => $row) {
+            $item = clone $row;
+            $item->cluenumber = $numbers[(int)$row->startrow . ':' . (int)$row->startcol];
+            $displayrows[$id] = $item;
+        }
+        uasort($displayrows, static function ($left, $right): int {
+            return $left->cluenumber <=> $right->cluenumber;
+        });
+        return $displayrows;
+    }
+
+    /**
      * Separate across clues from down clues.
      *
      * @param array $layoutrows

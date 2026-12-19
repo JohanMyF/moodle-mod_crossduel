@@ -592,7 +592,7 @@ function crossduel_preview_save_approved_layout(stdClass $crossduel, array $layo
     // Remove any previous stored layout for this activity.
     $DB->delete_records('crossduel_layoutslot', ['crossduelid' => $crossduel->id]);
 
-    $cluenumber = 1;
+    $startnumbers = [];
     $placementorder = 1;
 
     foreach ($layoutresult['placed'] as $placed) {
@@ -613,13 +613,15 @@ function crossduel_preview_save_approved_layout(stdClass $crossduel, array $layo
         $record->direction = $placed['direction'];
         $record->startrow = $placed['startrow'];
         $record->startcol = $placed['startcol'];
-        $record->cluenumber = $cluenumber;
+        // Keep the first placement number at each start, including a later crossing in the other direction.
+        $startkey = (int)$record->startrow . ':' . (int)$record->startcol;
+        $startnumbers[$startkey] ??= $placementorder;
+        $record->cluenumber = $startnumbers[$startkey];
         $record->placementorder = $placementorder;
         $record->isactive = 1;
 
         $DB->insert_record('crossduel_layoutslot', $record);
 
-        $cluenumber++;
         $placementorder++;
     }
 

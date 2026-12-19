@@ -65,12 +65,54 @@ final class authoring_test extends \advanced_testcase {
         $this->assertEquals(1, $DB->get_field('crossduel', 'layoutapproved', ['id' => $activity->id]));
         $slots = $DB->get_records('crossduel_layoutslot', ['crossduelid' => $activity->id], 'placementorder');
         $this->assertCount(count($lines), $slots);
+        $starts = [];
         foreach (array_values($slots) as $i => $slot) {
+            $position = $slot->startrow . ':' . $slot->startcol;
+            $starts[$position] ??= $i + 1;
+            $this->assertEquals($starts[$position], $slot->cluenumber);
+            $this->assertEquals($i + 1, $slot->placementorder);
             $word = $DB->get_record('crossduel_word', ['id' => $slot->wordid], '*', MUST_EXIST);
             $this->assertEquals($activity->id, $word->crossduelid);
             $this->assertSame($draft['placed'][$i]['normalized'], $word->normalizedword);
             $this->assertSame($draft['placed'][$i]['clue'], $word->cluetext);
         }
+    }
+
+    /**
+     * Shared starts must agree with the board without changing saved word identities.
+     */
+    public function test_shared_start_numbers(): void {
+        $slots = [];
+        $examples = [
+            [1, 'AUTHENTICATION', 'H', 50, 50],
+            [4, 'ALGORITHM', 'V', 50, 50],
+            [18, 'FUNCTION', 'H', 48, 46],
+            [44, 'FILE', 'V', 48, 46],
+            [25, 'BACKUP', 'V', 42, 56],
+            [47, 'BYTE', 'H', 42, 56],
+            [49, 'ROW', 'H', 43, 46],
+        ];
+        foreach ($examples as [$number, $word, $direction, $row, $col]) {
+            $slots[$number] = (object)[
+                'wordid' => 100 + $number,
+                'cluenumber' => $number,
+                'direction' => $direction,
+                'startrow' => $row,
+                'startcol' => $col,
+                'normalizedword' => $word,
+                'rawword' => $word,
+                'cluetext' => 'Clue ' . $number,
+                'wordlength' => strlen($word),
+            ];
+        }
+        $display = \mod_crossduel\local\puzzle_manager::get_display_rows($slots);
+        $clues = \mod_crossduel\local\puzzle_manager::split_clues($display);
+        $this->assertSame([1, 18, 25, 49], array_column($clues['across'], 'cluenumber'));
+        $this->assertSame([1, 18, 25], array_column($clues['down'], 'cluenumber'));
+        $this->assertSame([104, 144, 125], array_column($clues['down'], 'wordid'));
+        $this->assertSame(44, $slots[44]->cluenumber);
+        $this->assertSame(18, $display[44]->cluenumber);
+        $this->assertSame(118, $display[18]->wordid);
     }
 
     /**

@@ -13,7 +13,7 @@ It supports both single-player practice and pseudo-real-time multiplayer gamepla
 - Teacher preview and approval of generated layouts
 - Configurable reveal percentage and pass threshold
 - Gradebook integration
-- Works asynchronously — players do not need to be online at the same time
+- Players can resume a saved game. Arrange to be online together for the invitation.
 - Safe single-player mode for practice and testing
 
 
@@ -40,7 +40,7 @@ loop|A repeated sequence of instructions
 - One entry per line
 - Use a single | to separate word and clue
 - Blank lines are ignored
-- Recommended maximum: 50 entries
+- Maximum of 50 entries. Check the preview for words that could not be placed.
 - Simple single words work best for layout generation
 
 ---
@@ -64,70 +64,18 @@ loop|A repeated sequence of instructions
 
 ---
 
-## ⚙️ Installation
+## Installation and upgrades
 
-1. Copy the plugin to:
-   /mod/crossduel
+This is Cross Duel 0.3 RC2 for sandbox evaluation. Back up the database, Moodle data and code together before upgrading. Use Moodle’s plugin installer or replace the plugin directory under the active Moodle mod directory. Keep the folder name crossduel. Complete the upgrade through Site administration > Notifications. Never uninstall the previous activity to upgrade it.
 
-2. Visit:
-   Site administration → Notifications
+The source revision was exercised in selected combinations of Moodle 4.5, 5.1, 5.2 and 5.3 with MariaDB, MySQL and PostgreSQL. The full matrix predates the final accessibility changes. The declared Moodle minimum remains unchanged pending a separate support decision.
 
-3. Complete installation
+## Privacy and implementation
 
----
+The activity stores attempts, answers, participation and moves. It implements Moodle’s Privacy API. Multiplayer state polling uses a Moodle external service. Rendering uses Mustache templates. The details panel uses the browser’s native disclosure control.
 
-## 🧪 Compatibility
+## Licence and author
 
-- Moodle 4.4+  
-- Moodle 5.x (tested on 5.1.x)
+GNU GPL v3 or later. See https://www.gnu.org/licenses/gpl-3.0.html
 
----
-
-## 🔐 Privacy
-
-This plugin stores user activity data including:
-- attempts
-- answers
-- game participation
-- moves
-
-It implements the Moodle Privacy API and supports data export and deletion.
-
----
-
-## ⚠️ Notes for Reviewers
-
-- Uses pseudo-real-time polling for multiplayer gameplay  
-- AJAX currently implemented via view.php routing  
-- Designed to migrate to External Services in future iteration  
-
----
-
-## 🛠 Development Notes
-
-- Built with a cPanel-first workflow (no CLI required)
-- Designed to be understandable and modifiable by non-specialist developers
-- Emphasis on clean, incremental compliance with Moodle standards
-
----
-
-## 📄 License
-
-GNU GPL v3 or later  
-http://www.gnu.org/copyleft/gpl.html
-
----
-
-## 👤 Author
-
-Johan Venter  
-johan@myfutureway.co.za
-
----
-
-## 🚀 Roadmap (optional future improvements)
-
-- Migration to External Services (AJAX modernization)
-- AMD + Mustache UI layer
-- Enhanced layout generation heuristics
-- Real-time (WebSocket) option
+Johan Venter

@@ -425,9 +425,11 @@ $completion = new completion_info($course);
 
             $grid = puzzle_manager::build_grid($layoutrows);
             $bounds = puzzle_manager::get_bounds($layoutrows);
-            $clues = puzzle_manager::split_clues($layoutrows);
             $startcellnumbers = puzzle_manager::get_startcell_numbers($layoutrows);
             $revealedcells = puzzle_manager::get_activity_hints($crossduel, $layoutrows, $solvedwordids);
+            // Use the board numbers for both clue lists and both answer selectors.
+            $layoutrows = puzzle_manager::get_display_rows($layoutrows);
+            $clues = puzzle_manager::split_clues($layoutrows);
             $matrix = puzzle_manager::build_matrix($grid, $bounds, $revealedcells, $startcellnumbers);
         }
     }
