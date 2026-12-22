@@ -25,6 +25,7 @@
 namespace mod_crossduel;
 
 use mod_crossduel\local\attempt_manager;
+use mod_crossduel\local\game_control;
 use mod_crossduel\local\multiplayer_manager;
 use mod_crossduel\local\presence_manager;
 
@@ -33,6 +34,7 @@ defined('MOODLE_INTERNAL') || die();
 global $CFG;
 require_once($CFG->dirroot . '/mod/crossduel/lib.php');
 require_once($CFG->dirroot . '/mod/crossduel/locallib.php');
+require_once($CFG->dirroot . '/group/lib.php');
 
 /**
  * Verify which learners are available and how the query count grows.
@@ -179,5 +181,137 @@ final class lobby_test extends \advanced_testcase {
         multiplayer_manager::decline_invitation($game);
         $this->assertTrue(multiplayer_manager::create_invitation($activity, $c, $b));
         $this->assertFalse(multiplayer_manager::user_is_busy($activity->id, $a));
+    }
+
+    /**
+     * A participant can withdraw, but a third learner cannot change the game.
+     */
+    public function test_withdrawal(): void {
+        [$activity, , $context, $a, $ids] = $this->prepare_lobby(2);
+        $cm = get_coursemodule_from_id('crossduel', $context->instanceid);
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $ids[0]));
+        $game = multiplayer_manager::get_user_current_game($activity->id, $a);
+        $this->setUser($ids[1]);
+        $this->assertFalse(game_control::release($cm, $game->id, 'invited'));
+        $this->setUser($a);
+        $this->assertFalse(game_control::release($cm, $game->id, 'active'));
+        $this->assertTrue(game_control::release($cm, $game->id, 'invited'));
+        $this->assertFalse(game_control::release($cm, $game->id, 'invited'));
+        $this->assertFalse(multiplayer_manager::user_is_busy($activity->id, $ids[0]));
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $ids[1]));
+    }
+
+    /**
+     * A stale cancellation cannot terminate an accepted invitation.
+     */
+    public function test_end_unfinished_game(): void {
+        [$activity, , $context, $a, $ids] = $this->prepare_lobby(1);
+        $cm = get_coursemodule_from_id('crossduel', $context->instanceid);
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $ids[0]));
+        $game = multiplayer_manager::get_user_current_game($activity->id, $a);
+        multiplayer_manager::accept_invitation($game);
+        $this->setUser($ids[0]);
+        $this->assertFalse(game_control::release($cm, $game->id, 'invited'));
+        $this->assertTrue(game_control::release($cm, $game->id, 'active'));
+        $this->assertNull(multiplayer_manager::get_user_current_game($activity->id, $a));
+        $this->assertNull(multiplayer_manager::get_user_current_game($activity->id, $ids[0]));
+    }
+
+    /**
+     * Teacher recovery must leave completed partnerships untouched.
+     */
+    public function test_teacher_recovery(): void {
+        global $DB;
+        [$activity, , $context, $a, $ids] = $this->prepare_lobby(2);
+        $cm = get_coursemodule_from_id('crossduel', $context->instanceid);
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $ids[0]));
+        $game = multiplayer_manager::get_user_current_game($activity->id, $a);
+        multiplayer_manager::accept_invitation($game);
+        $this->assertTrue(game_control::release($cm, $game->id, 'active', true));
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $ids[1]));
+        $next = multiplayer_manager::get_user_current_game($activity->id, $a);
+        $DB->set_field('crossduel_game', 'status', 'completed', ['id' => $next->id]);
+        $this->assertFalse(game_control::release($cm, $next->id, 'active', true));
+        $this->assertFalse(game_control::release($cm, $next->id, 'completed', true));
+        $this->assertEquals(80, crossduel_get_user_grade_record($activity, $a)->rawgrade);
+    }
+
+    /**
+     * Learners must not use the teacher recovery operation.
+     */
+    public function test_learner_cannot_manage(): void {
+        [$activity, , $context, $a, $ids] = $this->prepare_lobby(2);
+        $cm = get_coursemodule_from_id('crossduel', $context->instanceid);
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $ids[0]));
+        $game = multiplayer_manager::get_user_current_game($activity->id, $a);
+        $this->setUser($ids[1]);
+        $this->expectException(\required_capability_exception::class);
+        game_control::release($cm, $game->id, 'invited', true);
+    }
+
+    /**
+     * Only group peers may pair when separate groups are enabled.
+     */
+    public function test_group_lobby(): void {
+        global $DB;
+        [$activity, $course, $context, $a, $ids] = $this->prepare_lobby(2);
+        $DB->set_field('course_modules', 'groupmode', SEPARATEGROUPS, ['id' => $context->instanceid]);
+        rebuild_course_cache($course->id, true);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        groups_add_member($group, $a);
+        groups_add_member($group, $ids[0]);
+        $this->setUser($a);
+        $available = presence_manager::get_available_multiplayer_partners($activity, $course, $context, $a);
+        $this->assertEquals([$ids[0]], array_column($available, 'id'));
+        $this->assertTrue(game_control::eligible($context, $a, $ids[0]));
+        $this->assertFalse(game_control::eligible($context, $a, $ids[1]));
+        groups_remove_member($group, $ids[0]);
+        $this->assertFalse(game_control::eligible($context, $a, $ids[0]));
+    }
+
+    /**
+     * Reset clears learner state without discarding approved words or rebuilding old grades.
+     */
+    public function test_course_reset(): void {
+        global $DB;
+        [$activity, $course, , $a, $ids] = $this->prepare_lobby(1);
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $ids[0]));
+        $attempt = attempt_manager::get_or_create_attempt($activity->id, $a);
+        $key = ['crossduelid' => $activity->id, 'sortorder' => 1];
+        $wordid = $DB->get_field('crossduel_word', 'id', $key, MUST_EXIST);
+        attempt_manager::store_attempt_word($attempt->id, $wordid, 'CAT', true);
+        crossduel_update_grades($activity);
+        $item = ['itemmodule' => 'crossduel', 'iteminstance' => $activity->id, 'itemtype' => 'mod'];
+        $itemid = $DB->get_field('grade_items', 'id', $item, MUST_EXIST);
+        $grade = ['itemid' => $itemid, 'userid' => $a];
+        $this->assertTrue($DB->record_exists('grade_grades', $grade));
+        $data = (object)['courseid' => $course->id];
+        $this->assertSame([], crossduel_reset_userdata($data));
+        $this->assertTrue(multiplayer_manager::user_is_busy($activity->id, $a));
+        $data->reset_crossduel_progress = 1;
+        $this->assertCount(1, crossduel_reset_userdata($data));
+        foreach (['crossduel_attempt', 'crossduel_game', 'crossduel_presence'] as $table) {
+            $this->assertFalse($DB->record_exists($table, ['crossduelid' => $activity->id]));
+        }
+        $this->assertFalse($DB->record_exists('crossduel_attempt_word', ['attemptid' => $attempt->id]));
+        $this->assertTrue($DB->record_exists('crossduel_word', $key));
+        crossduel_update_grades($activity);
+        $this->assertFalse($DB->record_exists('grade_grades', $grade));
+    }
+
+    /**
+     * Ordinary grade updates preserve the teacher's ID number and passing grade.
+     */
+    public function test_preserve_grade_configuration(): void {
+        global $DB;
+        [$activity, , , $a] = $this->prepare_lobby(1);
+        $item = ['itemmodule' => 'crossduel', 'iteminstance' => $activity->id, 'itemtype' => 'mod'];
+        $DB->set_field('grade_items', 'idnumber', 'CD01', $item);
+        $DB->set_field('grade_items', 'gradepass', 48, $item);
+        multiplayer_manager::push_explicit_grade($activity, $a, 60);
+        crossduel_update_grades($activity);
+        $gradeitem = $DB->get_record('grade_items', $item, '*', MUST_EXIST);
+        $this->assertSame('CD01', $gradeitem->idnumber);
+        $this->assertEquals(48, $gradeitem->gradepass);
     }
 }

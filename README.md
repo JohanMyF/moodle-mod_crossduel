@@ -65,9 +65,17 @@ loop|A repeated sequence of instructions
 
 ---
 
+## Managing play and reusing a course
+
+An inviter can withdraw an offer. Either player can confirm an early end to an unfinished game. This releases both players and keeps the move history. An abandoned game gives no team grade. Completed partnerships still award both players full credit. Refresh after your partner ends a session.
+
+A teacher with activity management and preview rights can use the game number and status in Preview to release a stalled session. In separate groups this also requires access to all groups. Separate groups restrict pairing to eligible group peers. Configure groups before play begins.
+
+For a new cohort, explicitly select the Cross Duel progress option in course reset. It clears attempts, moves, games, presence and associated grades for this course. The puzzle is retained. Resetting grades alone leaves play history available for grade recalculation.
+
 ## Installation and upgrades
 
-Cross Duel 0.3 Stable (build 2026121902). Back up the database, Moodle data and code together before upgrading. Use Moodle’s plugin installer or replace the plugin directory under the active Moodle mod directory. Keep the folder name crossduel. Complete the upgrade through Site administration > Notifications. Never uninstall the previous activity to upgrade it.
+Cross Duel 0.3.1 RC1 (build 2026122100). Back up the database, Moodle data and code together before upgrading. Use Moodle’s plugin installer or replace the plugin directory under the active Moodle mod directory. Keep the folder name crossduel. Complete the upgrade through Site administration > Notifications. Never uninstall the previous activity to upgrade it.
 
 Check the plugin directory listing for verified Moodle versions. The minimum in version.php is an installation requirement. Compatibility results apply only to the combinations tested.
 

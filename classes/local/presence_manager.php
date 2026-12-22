@@ -134,6 +134,10 @@ class presence_manager {
             return [];
         }
 
+        $peers = game_control::peers($context, $currentuserid);
+        if ($peers !== null) {
+            $candidates = array_intersect_key($candidates, $peers);
+        }
         $total = crossduel_count_approved_words((int)$crossduel->id);
         $threshold = (float)($crossduel->passpercentage ?? 60);
         $sql = "SELECT a.userid, COUNT(aw.id) AS solved

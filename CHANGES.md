@@ -1,3 +1,13 @@
+# Cross Duel 0.3.1 RC1
+
+Build 2026122100 for Sandbox testing. No database schema change.
+
+- Add invitation withdrawal, confirmed early exit and teacher recovery for unfinished games.
+- Coordinate multiplayer writes and recheck eligibility on acceptance and play.
+- Support separate groups, an explicit course reset option and removal of stale presence on activity deletion.
+- Stop launching the game poller on completed boards and log activity list visits.
+- Preserve the shared scoring model. Add regression tests for grade settings and learner lifecycle.
+
 # Cross Duel 0.3 Stable
 
 Build 2026121902

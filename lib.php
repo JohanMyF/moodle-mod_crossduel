@@ -31,6 +31,12 @@
  */
 function crossduel_supports($feature) {
     switch ($feature) {
+        case FEATURE_GROUPS:
+            return true;
+
+        case FEATURE_GROUPINGS:
+            return true;
+
         case FEATURE_MOD_INTRO:
             return true;
 
@@ -212,25 +218,7 @@ function crossduel_delete_instance($id) {
         return false;
     }
 
-    $games = $DB->get_records('crossduel_game', ['crossduelid' => $crossduel->id]);
-
-    if ($games) {
-        $gameids = array_keys($games);
-        [$insql, $params] = $DB->get_in_or_equal($gameids);
-
-        $DB->delete_records_select('crossduel_move', "gameid $insql", $params);
-    }
-
-    $attempts = $DB->get_records('crossduel_attempt', ['crossduelid' => $crossduel->id]);
-    if ($attempts) {
-        $attemptids = array_keys($attempts);
-        [$insql, $params] = $DB->get_in_or_equal($attemptids);
-
-        $DB->delete_records_select('crossduel_attempt_word', "attemptid $insql", $params);
-    }
-
-    $DB->delete_records('crossduel_attempt', ['crossduelid' => $crossduel->id]);
-    $DB->delete_records('crossduel_game', ['crossduelid' => $crossduel->id]);
+    crossduel_clear_progress((int)$crossduel->id);
     $DB->delete_records('crossduel_layoutslot', ['crossduelid' => $crossduel->id]);
     $DB->delete_records('crossduel_word', ['crossduelid' => $crossduel->id]);
     $DB->delete_records('crossduel', ['id' => $crossduel->id]);
@@ -386,6 +374,16 @@ function crossduel_grade_item_update($crossduel, $grades = null) {
     $item['gradetype'] = GRADE_TYPE_VALUE;
     $item['grademax'] = isset($crossduel->grade) ? (float)$crossduel->grade : 100.0;
     $item['grademin'] = 0;
+    if (isset($crossduel->cmidnumber)) {
+        $item['idnumber'] = $crossduel->cmidnumber;
+    }
+    if (isset($crossduel->gradepass) && is_numeric($crossduel->gradepass)) {
+        $item['gradepass'] = (float)$crossduel->gradepass;
+    }
+    if ($grades === 'reset') {
+        $item['reset'] = true;
+        $grades = null;
+    }
 
     return grade_update(
         'mod/crossduel',
@@ -472,4 +470,73 @@ function crossduel_update_grades($crossduel, $userid = 0) {
     }
 
     crossduel_grade_item_update($crossduel, $grades ?: null);
+}
+
+/**
+ * Remove learner state from one activity without changing its puzzle.
+ *
+ * @param int $id Activity instance.
+ */
+function crossduel_clear_progress(int $id): void {
+    global $DB;
+
+    $DB->delete_records_select(
+        'crossduel_move',
+        'gameid IN (SELECT id FROM {crossduel_game} WHERE crossduelid = ?)',
+        [$id]
+    );
+    $DB->delete_records_select(
+        'crossduel_attempt_word',
+        'attemptid IN (SELECT id FROM {crossduel_attempt} WHERE crossduelid = ?)',
+        [$id]
+    );
+    foreach (['crossduel_game', 'crossduel_attempt', 'crossduel_presence'] as $table) {
+        $DB->delete_records($table, ['crossduelid' => $id]);
+    }
+}
+
+/**
+ * Offer a separate course reset option for learner progress.
+ *
+ * @param MoodleQuickForm $mform Course reset form.
+ */
+function crossduel_reset_course_form_definition(&$mform): void {
+    $mform->addElement('header', 'crossduelheader', get_string('modulenameplural', 'crossduel'));
+    $mform->addElement('advcheckbox', 'reset_crossduel_progress', get_string('resetprogress', 'crossduel'));
+}
+
+/**
+ * Require an explicit choice before removing learner progress.
+ *
+ * @return array
+ */
+function crossduel_reset_course_form_defaults(): array {
+    return ['reset_crossduel_progress' => 0];
+}
+
+/**
+ * Clear attempts and associated grades in the selected course.
+ *
+ * @param stdClass $data Course reset options.
+ * @return array
+ */
+function crossduel_reset_userdata($data): array {
+    global $DB;
+
+    if (empty($data->reset_crossduel_progress)) {
+        return [];
+    }
+    $transaction = $DB->start_delegated_transaction();
+    foreach ($DB->get_records('crossduel', ['course' => $data->courseid]) as $activity) {
+        crossduel_clear_progress((int)$activity->id);
+        if (empty($data->reset_gradebook_grades) && crossduel_grade_item_update($activity, 'reset') !== GRADE_UPDATE_OK) {
+            throw new moodle_exception('resetfailed', 'crossduel');
+        }
+    }
+    $transaction->allow_commit();
+    return [[
+        'component' => get_string('modulenameplural', 'crossduel'),
+        'item' => get_string('resetprogress', 'crossduel'),
+        'error' => false,
+    ]];
 }

@@ -31,6 +31,12 @@ $id = required_param('id', PARAM_INT); // Course id.
 $course = get_course($id);
 require_login($course);
 
+$event = \mod_crossduel\event\course_module_instance_list_viewed::create([
+    'context' => context_course::instance($course->id),
+]);
+$event->add_record_snapshot('course', $course);
+$event->trigger();
+
 $PAGE->set_url('/mod/crossduel/index.php', ['id' => $id]);
 $PAGE->set_title(format_string($course->shortname) . ': ' . get_string('modulenameplural', 'crossduel'));
 $PAGE->set_heading(format_string($course->fullname));
