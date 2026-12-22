@@ -3,6 +3,7 @@ on:
   push:
     branches: ['qa-*']
     paths:
+      - '.github/workflows/compatibility.yml'
       - '.github/workflows/minerva.yml'
       - '**/*.php'
       - 'CHANGELOG.md'

@@ -3,6 +3,7 @@ on:
   push:
     branches: ['qa-*']
     paths:
+      - '.github/workflows/compatibility.yml'
       - '.github/workflows/examination-hall.yml'
       - 'classes/external/*.php'
       - 'classes/local/*.php'

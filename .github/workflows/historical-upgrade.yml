@@ -3,6 +3,7 @@ on:
   push:
     branches: ['qa-*']
     paths:
+      - '.github/workflows/compatibility.yml'
       - '.github/workflows/historical-upgrade.yml'
       - 'db/**'
       - 'version.php'
@@ -13,7 +14,17 @@ permissions:
 
 jobs:
   live:
-    name: Upgrade a populated CrossDuel 2026040280 installation
+    name: Upgrade populated CrossDuel ${{ matrix.build }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: '2026040280'
+            commit: cb42124f829d68c9cea8cbc5cb0dcd6ba90e9951
+          - build: '2026121902'
+            commit: 3f9a54dafed18f8d524465e5433cf7d0ba9e48e9
+    env:
+      START_BUILD: ${{ matrix.build }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -42,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: cb42124f829d68c9cea8cbc5cb0dcd6ba90e9951
+          ref: ${{ matrix.commit }}
           path: original
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
@@ -69,13 +80,78 @@ jobs:
       - name: Install an isolated Moodle 5.2 site with this plugin
         working-directory: moodle
         run: |
+          set -euo pipefail
+          if [ "$START_BUILD" = 2026121902 ]; then
+            (cd ../original && sha256sum --check <<'SUMS'
+          0d3c6f0ea3577b2efcb06ad34881588a6d9352da4d13888426eed407e8908f19  CHANGES.md
+          f59cd50dc88441bebbfe34dd633ff9b01788b3a87b812125836d7accd379f3ec  README.md
+          04ebaa2f2eb333b0621cbb4165a4a0d58b470e86054f12d6f53ecc7c200be7a6  ajax/invite.php
+          782f76590ed2af6aa7e4d3a6924abf98e9e53ddeddb4ebb331a862f1e630a07b  ajax/poll.php
+          82e239ceba1ae7ab1dc796bd0a5bb53ce7b023daa240fbe911d9b9e068830795  ajax/respond.php
+          ded1227b23d28e61b7313d0101e0747c89c1c7d96ba3cf1e12f4057c75b1d3e3  ajax/submitmove.php
+          8805a9cef40b501dbebcb6bbe47e685064738697fa747c5150192f27de602b0a  amd/build/poller.min.js
+          5ba322bb3883abfebdbd6021e52524c45987221471ea0cf627c8760f9f86df92  amd/build/poller.min.js.map
+          27fb9809e97b1b9f92377f52286c3df078d2e25e4fc8e9328d9489ca3b82d686  amd/build/ui.min.js
+          eaa7f72ff727861963931b1a72489d375935dd3df3a95a581b3573255df05b34  amd/build/ui.min.js.map
+          8263498ab248183f02949d55f4fd575edd3c729361ba095ce73e93e3e3f1433e  amd/src/poller.js
+          27eb0cc2ad75981022ec64aed1e135d749fae8cc1bbb24c1925858a2baf4165c  amd/src/ui.js
+          2f307052c69c1f366d91e460b2b436d4f5de12cdd50b2414278b0b542ca72848  backup/moodle2/backup_crossduel_activity_task.class.php
+          73a2da6ceeae53f4cf2055d4bf710e7577ff73c94cc563745429978fe8e8a467  backup/moodle2/backup_crossduel_stepslib.php
+          b556100254eb100441c2b638a4b9c3189bad0badb2d83c77cacbc5e24b0c008c  backup/moodle2/restore_crossduel_activity_task.class.php
+          e82bf6d76272b0d25b802ec709cdd0352f98bab5934449a90a6a87c149bff6ad  backup/moodle2/restore_crossduel_stepslib.php
+          3b488a5923a0ad198a99e76e03f8ccdba5a4acc9f034aa339cd61fc0f27e718a  classes/event/course_module_viewed.php
+          2b9bc07e1ce47f3a78069f2cbd0dc9a2aa0afba3600ddcdcfa4945377f1ae66a  classes/external/get_game_state.php
+          79850bf442f01bdccfce360672b62baab1806be8af2906a5418e383f177292b1  classes/external/get_lobby_state.php
+          dd0090e13b085e0e39ef630ce47dee4a8d61e4a78eac4615210762c5e743fc96  classes/local/answer_manager.php
+          f80d74ea83611813f8620b571074275114e73e846ac96e9b074e51e996333ddc  classes/local/attempt_manager.php
+          201aa899191a189d6f0d7c231482212bbf923d5e88e188cc7f92519eb9f6910d  classes/local/multiplayer_manager.php
+          e7b8edabadffa5947b8df6b3acad017d14f82982ddb4a10ede996142ff7b10c1  classes/local/presence_manager.php
+          a4cdae8043f47fb42910beb243989898b5c4ba4e0e92e619c12ca59bdcacb56a  classes/local/puzzle_manager.php
+          4ff9c4c696d0c38c1f80cd57d4564500af243ff6f6aafee09892321d0efdfec3  classes/output/renderer.php
+          4b26202ffa2867dbf75039298d72c06215b7b90c27f87d7ca2a3e7eed9d0b5ac  classes/privacy/provider.php
+          0a18b6e93508905eaeb373d24382141c3c687a36a64648182f35ff6e6bf436b2  db/access.php
+          1fcf96ac67b8dbe5549135ced1ac43b04ea518a0d41e7b5048fdc9b0caf55525  db/install.xml
+          402092976e1060f439806eacfc818e8043d6ade2c44d9c52bdf43e050f8885dc  db/messages.php
+          bb88f4bd5db77583cc12dfc9930901d6cb59feb641696553104efe53f338630c  db/services.php
+          6f5bf38219315488ddd0dfe20bb72f0dcfb63779015e32b9145aac8a84869c2a  db/upgrade.php
+          d7aaf59c3162f4137e19149cc1d8800160a47e347f08282ed426a47194043e46  index.php
+          38a6cdf6fdfed09ac33d6c710892c007fae11b76388fedcc851b34da5111c9fe  lang/en/crossduel.php
+          2c3c330f15b9e28b994a017510e970bdc7527c527346e51a3352fde2ba60af97  lib.php
+          158aec0d74ffb4aba4e20014a1676752d353b8c2dcb7e86f54d54aa616467f80  locallib.php
+          6d28530fb701b0412bf67f491d83714226d114ac181f334ef6d462468b8c921d  mod_form.php
+          f3e1a5df4cb977b92f03fc8131126d2c2125f17a12ff7f16f48bb99641f3902c  pix/icon.svg
+          fdd15586520247eb1c9aa0f1e200655f85862d3d8b71351536426ccdcbb7eda3  preview.php
+          84d246edd6c882c441f008c7eb507f5984ebee5a90587cae03d0a34bfdb6a157  styles.css
+          0abe3bed561129490d7bf3a21ad34b89e9b82dabe495e3b73c02d2fc347c3382  templates/answer_panels.mustache
+          517a7182c26f9f7faca43095969f29a48bc7191807787c690b3c5ec77be0a4b5  templates/clues_panel.mustache
+          4aa7970193df9f3f9f543f32083a42321867667692ea1206171eb6c796404846  templates/completion_cards.mustache
+          7ab7506c4f39d5b08144ed3243499cd1814cf9f39a2a3db604150c288ae2521d  templates/hero_panel.mustache
+          3e58fcc8ea2b4210322c9938f5b1e7f02efd70a7bff59dc3bc11b9649329bc31  templates/layout_status.mustache
+          90ba3dc526e761e016ecec3df29ce7363e1e6ec9ae5b5ea0da665b4ba107ce0f  templates/multiplayer_panel.mustache
+          3412746137be39b2e2e40577fd9080e966f92dba3607ac83d50c4ce3f6a7f823  templates/multiplayer_status_panel.mustache
+          6f04086bd0220cabfda170cb0f8c5986845dd747fdce5a53bd110611dc82eb08  templates/puzzle_board.mustache
+          e71ed95f8dc7d3411427b7109d542b9e6b8d8184649ee80201fb3e369c964824  templates/singleplayer_answer_panel.mustache
+          f362b03385ab6fc6e6abf1cd75e1d1144f096e0b210945798b181aa708e66e8c  tests/authoring_test.php
+          a689697d54ca0f91d0609fb70e78036d514da9fa257c576adc068cfaf86e84d0  tests/backup_restore_test.php
+          d29696aa444575e4df641f6e409a5d7348d0925822c734ae6b44f605eb36be09  tests/baseline_test.php
+          a8bece97c92269b5d2a94b8c45cd0cd5a7a862c4cae2db784fa79bb845b46b4d  tests/generator/lib.php
+          b9534da972ef47fa2122664e7219b9693f33fbc248cec19f47d69469f85766fa  tests/hints_test.php
+          b9d7fc3990969dbeabf52470bba2e438b550f07f36ab5be304cd53a0477a5c2d  tests/lobby_test.php
+          6e660601ff06f23f56d770ed0a42679f1b3ae9e2ad77b417efc7f4dbc0a9bc50  tests/sentinel_test.php
+          8402bf6c129df8c48eaae139a5e03de24717a692ed7692a86d7756d405a8f5f5  version.php
+          caea7eb2f93b3afc42dd68f3e82d3516db400ea9fe8fee641ee2018113836436  view.php
+          SUMS
+            ) | tee ../evidence/marketplace-files.txt
+          fi
           mkdir -p public/mod/crossduel
           rsync -a --exclude='.git' --exclude='.github' ../original/ public/mod/crossduel/
           git -C ../original rev-parse HEAD > ../evidence/old-revision.txt
           git -C ../plugin rev-parse HEAD > ../evidence/new-revision.txt
           git rev-parse HEAD > ../evidence/moodle-revision.txt
           # Remove the old PHP comment before the XML declaration without altering the schema.
-          sed -i '1,/^<?xml /{ /^<?xml /!d; }' public/mod/crossduel/db/install.xml
+          if [ "$START_BUILD" = 2026040280 ]; then
+            sed -i '1,/^<?xml /{ /^<?xml /!d; }' public/mod/crossduel/db/install.xml
+          fi
           grep -q '^<?xml ' public/mod/crossduel/db/install.xml
           composer install --no-dev --no-interaction --prefer-dist --no-progress
           installer=admin/cli/install.php
@@ -137,7 +213,15 @@ jobs:
           $phase = $argv[1];
           $seed = $phase === 'before';
           $version = (int)get_config('mod_crossduel', 'version');
-          checklab($seed ? $version === 2026040280 : $version >= 2026121701, "$phase installed version $version");
+          $start = (int)getenv('START_BUILD');
+          $modern = $start === 2026121902;
+          $target = (static function() {
+              $plugin = new stdClass();
+              require __DIR__ . '/plugin/version.php';
+              return (int)$plugin->version;
+          })();
+          checklab($target > $start, "Target $target newer than $start");
+          checklab($version === ($seed ? $start : $target), "$phase installed version $version");
           if ($seed) {
               set_config('noemailever', 1);
               $course = create_course((object)['fullname'=>'Time Capsule', 'shortname'=>'TC', 'category'=>1, 'visible'=>1, 'format'=>'topics']);
@@ -161,7 +245,7 @@ jobs:
           $rows = array_values(Board::get_approved_layout_rows($activity->id));
           checklab(count($rows) === 2, "$phase two approved words");
           if ($seed) {
-              checklab(!property_exists($activity, 'intelligenthints'), 'Old schema has no new hint column');
+              checklab($modern ? (int)($activity->intelligenthints ?? -1) === 1 : !property_exists($activity, 'intelligenthints'), 'Correct initial hint setting');
               $attempt = Solo::get_or_create_attempt($activity->id, $ids[0]);
               Solo::store_attempt_word($attempt->id, $rows[0]->wordid, 'CAT', true);
               crossduel_update_user_grade($activity, $ids[0]);
@@ -178,7 +262,7 @@ jobs:
                   }
               }
           } else {
-              checklab(property_exists($activity, 'intelligenthints') && (int)$activity->intelligenthints === 0, "$phase legacy hint flag");
+              checklab(property_exists($activity, 'intelligenthints') && (int)$activity->intelligenthints === (int)$modern, "$phase retained hint flag");
           }
           $snapshot = [];
           foreach (['crossduel'=>1,'crossduel_word'=>2,'crossduel_layoutslot'=>2,'crossduel_attempt'=>1,
@@ -186,7 +270,7 @@ jobs:
               $records = $DB->get_records($table, [], 'id');
               checklab(count($records) === $n, "$phase $table rows = $n");
               foreach ($records as $record) {
-                  if ($table === 'crossduel') { unset($record->intelligenthints); }
+                  if (!$modern && $table === 'crossduel') { unset($record->intelligenthints); }
                   $snapshot[$table][] = (array)$record;
               }
           }
@@ -194,9 +278,9 @@ jobs:
               $snapshot['grades'][$i] = marklab($activity, $ids[$i]);
               checklab($snapshot['grades'][$i] == $expected, "$phase player $i grade $expected");
           }
-          $hints = $seed ? Board::get_revealed_cells($rows, 10, []) : Board::get_activity_hints($activity, $rows, []);
+          $hints = ($seed && !$modern) ? Board::get_revealed_cells($rows, 10, []) : Board::get_activity_hints($activity, $rows, []);
           $snapshot['hints'] = $hints;
-          checklab(count($hints) === 2, "$phase legacy opening letters");
+          checklab(count($hints) === ($modern ? 1 : 2), "$phase opening letters");
           $json = json_encode($snapshot, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
           file_put_contents("evidence/$phase.json", $json);
           if (!$seed) {
@@ -242,7 +326,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: CrossDuel-Upgrade-Evidence
+          name: CrossDuel-Upgrade-Evidence-${{ matrix.build }}
           path: evidence/
           retention-days: 14
           if-no-files-found: warn

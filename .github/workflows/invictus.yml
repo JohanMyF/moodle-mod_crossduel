@@ -3,6 +3,7 @@ on:
   push:
     branches: ['qa-*']
     paths:
+      - '.github/workflows/compatibility.yml'
       - 'version.php'
       - '.github/workflows/invictus.yml'
       - 'amd/**'

@@ -3,7 +3,6 @@ name: CrossDuel baseline
 on:
   push:
     branches: ['qa-*', main]
-    paths-ignore: ['.github/workflows/ci.yml']
   workflow_dispatch:
 
 permissions:
@@ -154,6 +153,7 @@ jobs:
             echo "::error::PHP Mess Detector reported findings. See the job summary."
             exit 1
           fi
+          if [ "$status" -eq 0 ]; then echo PASS > evidence/phpmd.status; fi
           exit "$status"
 
       - name: Check NPath and cyclomatic complexity independently
@@ -187,15 +187,22 @@ jobs:
             cat evidence/complexity.txt >> "$GITHUB_STEP_SUMMARY"
             exit "$status"
           fi
+          echo PASS > evidence/complexity.status
           echo 'Passed' >> "$GITHUB_STEP_SUMMARY"
 
       - name: 3. Moodle Code Checker
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: moodle-plugin-ci phpcs --max-warnings 0
+        run: |
+          set -eo pipefail
+          moodle-plugin-ci phpcs --max-warnings 0 2>&1 | tee evidence/codechecker.txt
+          echo PASS > evidence/codechecker.status
 
       - name: 4. Moodle PHPDoc Checker
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: moodle-plugin-ci phpdoc --max-warnings 0
+        run: |
+          set -eo pipefail
+          moodle-plugin-ci phpdoc --max-warnings 0 2>&1 | tee evidence/phpdoc.txt
+          echo PASS > evidence/phpdoc.status
 
       - name: 5. Validate Plugin
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -211,7 +218,10 @@ jobs:
 
       - name: 8. Grunt - JavaScript and CSS
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: moodle-plugin-ci grunt --max-lint-warnings 0
+        run: |
+          set -eo pipefail
+          moodle-plugin-ci grunt --max-lint-warnings 0 2>&1 | tee evidence/grunt.txt
+          echo PASS > evidence/grunt.status
         
       - name: 9. Rebuild and collect JavaScript files
         id: collect
