@@ -141,13 +141,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          moodle-plugin-ci phpmd 2>&1 | tee evidence/mess-detector.txt
+          status=0
+          moodle-plugin-ci phpmd 2>&1 | tee evidence/mess-detector.txt || status=$?
           {
             echo '### PHP Mess Detector'
             echo '~~~~'
             tail -100 evidence/mess-detector.txt
             echo '~~~~'
           } >> "$GITHUB_STEP_SUMMARY"
+
+          if grep -Eiq '(^|[^[:digit:]])[1-9][[:digit:]]*[[:space:]]+(VIOLATIONS?|ERRORS?)|[[:digit:]]+[[:space:]]+VIOLATION([[:space:]]|$)' evidence/mess-detector.txt; then
+            echo "::error::PHP Mess Detector reported findings. See the job summary."
+            exit 1
+          fi
+          exit "$status"
 
       - name: Check NPath and cyclomatic complexity independently
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -165,7 +172,7 @@ jobs:
           <ruleset name="CrossDuel" xmlns="http://pmd.sf.net/ruleset/1.0.0">
             <description>Check production methods and functions</description>
             <rule ref="rulesets/codesize.xml/CyclomaticComplexity">
-              <properties><property name="reportLevel" value="11"/></properties>
+              <properties><property name="reportLevel" value="10"/></properties>
             </rule>
             <rule ref="rulesets/codesize.xml/NPathComplexity">
               <properties><property name="minimum" value="200"/></properties>
@@ -175,7 +182,7 @@ jobs:
           status=0
           "$detector" moodle/public/mod/crossduel text "$RUNNER_TEMP/limits.xml" --exclude '*/tests/*' --suffixes php \
             2>&1 | tee evidence/complexity.txt || status=$?
-          echo '### Complexity check (cyclomatic 11+, NPath 200+)' >> "$GITHUB_STEP_SUMMARY"
+          echo '### Complexity check (cyclomatic 10+, NPath 200+)' >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" != 0 ]; then
             cat evidence/complexity.txt >> "$GITHUB_STEP_SUMMARY"
             exit "$status"
