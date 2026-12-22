@@ -1,3 +1,13 @@
+# Cross Duel 0.3.1 RC4
+
+Build 2026122202 for Sandbox testing. No database schema change.
+
+- Open the player list after layout approval for teachers who can play.
+- Display incoming invitations immediately on detection and open the response controls.
+- Add Refresh players and correct the multiplayer and completion messages.
+- Request only the user fields needed for names and let the template escape display text.
+- Preserve completed games, shared grades and the existing eligibility rules.
+
 # Cross Duel 0.3.1 RC1
 
 Build 2026122100 for Sandbox testing. No database schema change.

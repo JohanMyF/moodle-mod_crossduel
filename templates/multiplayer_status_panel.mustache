@@ -31,6 +31,8 @@
 {{!
 
     Context variables:
+    * playersurl
+    * openplayers
     * title
     * hasgame
     * hasinvitedsent
@@ -51,7 +53,16 @@
     <div class="crossduel-panel-heading-row">
         <h3>{{title}}</h3>
     </div>
-    <details class="crossduel-details">
+    {{#hasnogame}}
+        <p>{{#str}} lobbyhelp, crossduel {{/str}}</p>
+        <a class="btn btn-secondary crossduel-refresh-players" href="{{playersurl}}">
+            {{#str}} refreshplayers, crossduel {{/str}}
+        </a>
+    {{/hasnogame}}
+    {{#hasinvitedreceived}}
+        <div class="alert alert-info" role="status"><strong>{{invitedtext}}</strong></div>
+    {{/hasinvitedreceived}}
+    <details class="crossduel-details"{{#openplayers}} open{{/openplayers}}>
         <summary class="crossduel-toggle-link">
             <span class="crossduel-show">{{#str}} showdetails, crossduel {{/str}}</span>
             <span class="crossduel-hide">{{#str}} hidedetails, crossduel {{/str}}</span>
@@ -73,7 +84,6 @@
         {{/hasinvitedsent}}
 
         {{#hasinvitedreceived}}
-            <p>{{invitedtext}}</p>
             <p class="crossduel-small-note">{{acceptnotice}}</p>
 
             <div class="crossduel-action-row">

@@ -86,6 +86,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('approvelayout', '',
  * -------------------------------------------------------------
  */
 
+if ($approvalsuccess && has_capability('mod/crossduel:play', $context)) {
+    $lobbyurl = new moodle_url('/mod/crossduel/view.php', ['id' => $cm->id, 'showplayers' => 1]);
+    redirect($lobbyurl, $approvalmessage, null, \core\output\notification::NOTIFY_SUCCESS);
+}
+
 echo $OUTPUT->header();
 
 echo $OUTPUT->heading(get_string('previewheading', 'crossduel'));
@@ -299,7 +304,9 @@ if (!$locked && !empty($layoutresult['placed'])) {
     echo html_writer::empty_tag('input', [
         'type' => 'submit',
         'name' => 'approvelayout',
-        'value' => get_string('approve_layout', 'crossduel'),
+        'value' => has_capability('mod/crossduel:play', $context)
+            ? get_string('approveandplay', 'crossduel')
+            : get_string('approve_layout', 'crossduel'),
         'class' => 'btn btn-primary',
     ]);
 

@@ -13,7 +13,7 @@ It supports both single-player practice and pseudo-real-time multiplayer gamepla
 - Teacher preview and approval of generated layouts
 - Configurable reveal percentage and pass threshold
 - Gradebook integration
-- Players can resume a saved game. Arrange to be online together for the invitation.
+- Players can resume a saved game. Arrange to be online together for the invitation. After approval, teachers with play permission go straight to the activity. Incoming invitations open automatically. Checks pause in hidden tabs and after ten idle minutes. Return to the tab or press a key to resume. Use a separate activity for a new game after completion.
 - Safe single-player mode for practice and testing
 
 
@@ -67,7 +67,7 @@ loop|A repeated sequence of instructions
 
 ## Managing play and reusing a course
 
-An inviter can withdraw an offer. Either player can confirm an early end to an unfinished game. This releases both players and keeps the move history. An abandoned game gives no team grade. Completed partnerships still award both players full credit. Refresh after your partner ends a session.
+An inviter can withdraw an offer. Either player can confirm an early end to an unfinished game. This releases both players and keeps the move history. An abandoned game gives no team grade. Completed partnerships still award both players full credit. Keep the activity visible to receive changes automatically. Use **Refresh players** to reload the list before typing an answer. This reloads the activity and clears any unsent text.
 
 A teacher with activity management and preview rights can use the game number and status in Preview to release a stalled session. In separate groups this also requires access to all groups. Separate groups restrict pairing to eligible group peers. Configure groups before play begins.
 
@@ -75,7 +75,7 @@ For a new cohort, explicitly select the Cross Duel progress option in course res
 
 ## Installation and upgrades
 
-Cross Duel 0.3.1 RC1 (build 2026122100). Back up the database, Moodle data and code together before upgrading. Use Moodle’s plugin installer or replace the plugin directory under the active Moodle mod directory. Keep the folder name crossduel. Complete the upgrade through Site administration > Notifications. Never uninstall the previous activity to upgrade it.
+Cross Duel 0.3.1 RC4 (build 2026122202). Back up the database, Moodle data and code together before upgrading. Use Moodle’s plugin installer or replace the plugin directory under the active Moodle mod directory. Keep the folder name crossduel. Complete the upgrade through Site administration > Notifications. Never uninstall the previous activity to upgrade it.
 
 Check the plugin directory listing for verified Moodle versions. The minimum in version.php is an installation requirement. Compatibility results apply only to the combinations tested.
 

@@ -45,7 +45,9 @@ require_login($course, true, $cm);
 $context = context_module::instance($cm->id);
 require_capability('mod/crossduel:play', $context);
 
-presence_manager::touch_presence((int)$crossduel->id, (int)$USER->id);
+if (!empty($crossduel->layoutapproved)) {
+    presence_manager::touch_presence((int)$crossduel->id, (int)$USER->id);
+}
 
 $PAGE->set_url('/mod/crossduel/view.php', ['id' => $cm->id]);
 $PAGE->set_context($context);
@@ -625,7 +627,11 @@ $completion = new completion_info($course);
     * Multiplayer invitation/status section
     * -------------------------------------------------------------
     */
+    $namefields = 'id,' . implode(',', \core_user\fields::for_name()->get_required_fields());
+    $playersurl = new moodle_url('/mod/crossduel/view.php', ['id' => $cm->id, 'showplayers' => 1]);
     $statuscontext = [
+    'playersurl' => $playersurl->out(false),
+    'openplayers' => optional_param('showplayers', false, PARAM_BOOL) && !$currentmultiplayergame,
     'title' => get_string('multiplayer_title', 'crossduel'),
     'hasgame' => !empty($currentmultiplayergame),
     'hasnogame' => empty($currentmultiplayergame),
@@ -646,37 +652,38 @@ $completion = new completion_info($course);
         ? (int)$currentmultiplayergame->playerb
         : (int)$currentmultiplayergame->playera;
 
-        $opponent = core_user::get_user($opponentid, '*', IGNORE_MISSING);
+        $opponent = core_user::get_user($opponentid, $namefields, IGNORE_MISSING);
         $opponentname = $opponent ? fullname($opponent) : get_string('unknownlearner', 'crossduel');
         $rolelabel = multiplayer_manager::get_role_label($currentmultiplayergame, (int)$USER->id);
 
         if ($currentmultiplayergame->status === 'invited' && (int)$currentmultiplayergame->playera === (int)$USER->id) {
             $statuscontext['hasinvitedsent'] = true;
-            $statuscontext['invitationtext'] = get_string('invitation_sent', 'crossduel', s($opponentname));
+            $statuscontext['invitationtext'] = get_string('invitation_sent', 'crossduel', $opponentname);
             $statuscontext['waitingtext'] = get_string('waiting_response', 'crossduel');
             $statuscontext['singleplayertext'] = get_string('singleplayer_available', 'crossduel');
         } else if ($currentmultiplayergame->status === 'invited' && (int)$currentmultiplayergame->playerb === (int)$USER->id) {
             $statuscontext['hasinvitedreceived'] = true;
+            $statuscontext['openplayers'] = true;
             $statuscontext['gameid'] = (int)$currentmultiplayergame->id;
-            $statuscontext['invitedtext'] = get_string('invited_you', 'crossduel', s($opponentname));
+            $statuscontext['invitedtext'] = get_string('invited_you', 'crossduel', $opponentname);
             $statuscontext['acceptnotice'] = get_string('accept_notice', 'crossduel');
             $statuscontext['singleplayeruntilaccept'] = get_string('singleplayer_available_until_accept', 'crossduel');
         } else if ($currentmultiplayergame->status === 'active') {
-            $turnuser = core_user::get_user((int)$currentmultiplayergame->currentturn, '*', IGNORE_MISSING);
+            $turnuser = core_user::get_user((int)$currentmultiplayergame->currentturn, $namefields, IGNORE_MISSING);
             $turnname = $turnuser ? fullname($turnuser) : get_string('unknownlearner', 'crossduel');
 
             $statuscontext['hasactive'] = true;
             $statuscontext['activetext'] = get_string('already_active', 'crossduel');
-            $statuscontext['opponenttext'] = get_string('opponent', 'crossduel', s($opponentname));
-            $statuscontext['roletext'] = get_string('yourrole', 'crossduel', s($rolelabel));
-            $statuscontext['turntext'] = get_string('currentturn', 'crossduel', s($turnname));
+            $statuscontext['opponenttext'] = get_string('opponent', 'crossduel', $opponentname);
+            $statuscontext['roletext'] = get_string('yourrole', 'crossduel', $rolelabel);
+            $statuscontext['turntext'] = get_string('currentturn', 'crossduel', $turnname);
             $statuscontext['lockedtext'] = get_string('singleplayer_locked', 'crossduel');
             $statuscontext['refreshtext'] = get_string('refresh_notice', 'crossduel');
         } else if ($currentmultiplayergame->status === 'completed') {
             $statuscontext['hascompleted'] = true;
             $statuscontext['completedtitle'] = get_string('completed_title', 'crossduel');
-            $statuscontext['opponenttext'] = get_string('opponent', 'crossduel', s($opponentname));
-            $statuscontext['roletext'] = get_string('yourrole', 'crossduel', s($rolelabel));
+            $statuscontext['opponenttext'] = get_string('opponent', 'crossduel', $opponentname);
+            $statuscontext['roletext'] = get_string('yourrole', 'crossduel', $rolelabel);
             $statuscontext['finalstatustext'] = get_string('finalsharedstatus_completed', 'crossduel');
             $statuscontext['completedcredit'] = get_string('completed_credit', 'crossduel');
             $statuscontext['completedboard'] = get_string('completed_board', 'crossduel');
@@ -691,15 +698,16 @@ $completion = new completion_info($course);
         $statuscontext['availablepartners'] = [];
 
         if (!empty($incominginvites)) {
+            $statuscontext['openplayers'] = true;
             $statuscontext['inviteswaiting'] = get_string('invites_waiting', 'crossduel');
 
             foreach ($incominginvites as $invite) {
-                $inviter = core_user::get_user((int)$invite->playera, '*', IGNORE_MISSING);
+                $inviter = core_user::get_user((int)$invite->playera, $namefields, IGNORE_MISSING);
                 $invitername = $inviter ? fullname($inviter) : get_string('anotherlearner', 'crossduel');
 
                 $statuscontext['incominginvites'][] = [
                 'gameid' => (int)$invite->id,
-                'prompt' => get_string('invite_prompt', 'crossduel', s($invitername)),
+                'prompt' => get_string('invite_prompt', 'crossduel', $invitername),
                 'starttext' => get_string('invite_start', 'crossduel'),
                 'sesskey' => sesskey(),
                 'actionurl' => $PAGE->url->out(false),
