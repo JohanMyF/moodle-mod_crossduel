@@ -141,12 +141,15 @@ function crossduel_refresh_word_rows(int $crossduelid, string $rawwordlist): voi
  * Creates a new Cross Duel activity instance.
  *
  * @param stdClass $data
- * @param mod_crossduel_mod_form|null $mform Reserved by the Moodle activity callback signature.
- * @return int
- * @SuppressWarnings(PHPMD.UnusedFormalParameter)
+ * @param mod_crossduel_mod_form|null $mform Activity form, if supplied by Moodle.
+ * @return int|false Instance identifier or false on cancellation.
  */
 function crossduel_add_instance($data, $mform) {
     global $DB;
+
+    if ($mform instanceof mod_crossduel_mod_form && $mform->is_cancelled()) {
+        return false;
+    }
 
     $data->intelligenthints = 1;
     $data->timecreated = time();
@@ -171,12 +174,15 @@ function crossduel_add_instance($data, $mform) {
  * live puzzle that already has attempts or multiplayer games attached to it.
  *
  * @param stdClass $data
- * @param mod_crossduel_mod_form|null $mform Reserved by the Moodle activity callback signature.
+ * @param mod_crossduel_mod_form|null $mform Activity form, if supplied by Moodle.
  * @return bool
- * @SuppressWarnings(PHPMD.UnusedFormalParameter)
  */
 function crossduel_update_instance($data, $mform) {
     global $DB;
+
+    if ($mform instanceof mod_crossduel_mod_form && $mform->is_cancelled()) {
+        return false;
+    }
 
     $data->id = $data->instance;
 
