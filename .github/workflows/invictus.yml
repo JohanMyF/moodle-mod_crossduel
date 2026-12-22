@@ -10,6 +10,8 @@ on:
       - 'templates/**'
       - 'styles.css'
       - 'view.php'
+      - 'preview.php'
+      - 'lang/en/crossduel.php'
       - 'classes/external/**'
   workflow_dispatch:
 
@@ -363,9 +365,27 @@ jobs:
               await control.waitFor({state:'attached',timeout:25000});
               await clearBoard(page,label);
               await disclosure(page,label+'-initial');
+              if (name === 'acceptinvite') {
+                  assert.ok(await control.isVisible(), 'Accept must be visible without expanding the invitation');
+                  assert.ok(await page.locator('input[name="declineinvite"]').first().isVisible());
+                  const notice = page.locator('.crossduel-multiplayer-card [role="status"]');
+                  assert.ok(await notice.isVisible());
+                  assert.match(await notice.innerText(), /Charlie/i);
+                  log('PASS incoming invitation and both actions visible without opening details');
+                  // Check collapse and reopen separately, after proving initial visibility.
+                  const summary = page.locator('.crossduel-details > summary').first();
+                  await reach(page,summary,label+'-close');
+                  await page.keyboard.press('Enter');
+                  await control.waitFor({state:'hidden'});
+                  assert.ok(await notice.isVisible());
+              }
               if (!await control.isVisible()) {
                   const toggle=page.locator('.crossduel-multiplayer-card .crossduel-toggle-link').first();
-                  await reach(page,toggle,label+'-toggle');
+                  if (name !== 'acceptinvite') {
+                      await reach(page,toggle,label+'-toggle');
+                  } else {
+                      assert.ok(await toggle.evaluate(el=>document.activeElement===el));
+                  }
                   await page.keyboard.press('Enter');
                   await page.waitForTimeout(550);
                   await disclosure(page,label+'-opened');
@@ -488,6 +508,9 @@ jobs:
                   }
                   for(const [name,page] of pages){
                       await page.locator('.crossduel-complete-card').first().waitFor({state:'visible',timeout:25000});
+                      const note = await page.locator('.crossduel-complete-card').first().innerText();
+                      assert.ok(note.includes('Your completed board remains available for review.'));
+                      assert.doesNotMatch(note, /below/i);
                       await capture(page,'23-completed-'+name);
                   }
                   log('PASS both browsers reached completion without manual refresh');
