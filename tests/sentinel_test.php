@@ -153,14 +153,30 @@ final class sentinel_test extends \advanced_testcase {
      * Export only this player's answers within the approved activity.
      */
     public function test_export_scope(): void {
+        global $DB;
         $data = $this->scenario();
+        // Cross the 200-game batch boundary and verify both ends of the history.
+        $game = $DB->get_record('crossduel_game', ['id' => $data->one->gameid], '*', MUST_EXIST);
+        $key = ['gameid' => $game->id, 'userid' => $data->first->id];
+        $move = $DB->get_record('crossduel_move', $key, '*', MUST_EXIST);
+        unset($game->id, $move->id);
+        $game->status = 'abandoned';
+        for ($i = 0; $i < 200; $i++) {
+            $move->gameid = $DB->insert_record('crossduel_game', $game);
+        }
+        $move->submittedanswer = 'LASTBATCH';
+        $DB->insert_record('crossduel_move', $move);
         provider::export_user_data($data->scope);
         $result = writer::with_context($data->one->context)->get_data([]);
         $json = json_encode($result, JSON_THROW_ON_ERROR);
         $this->assertStringContainsString('FIRSTone', $json);
+        $this->assertStringContainsString('LASTBATCH', $json);
         $this->assertStringNotContainsString('PARTNERone', $json);
         $this->assertStringNotContainsString('FIRSTtwo', $json);
         $this->assertFalse(writer::with_context($data->two->context)->has_any_data());
+        provider::delete_data_for_user($data->scope);
+        $this->assertFalse($DB->record_exists('crossduel_move', ['gameid' => $move->gameid]));
+        $this->assertEquals(2, $DB->count_records('crossduel_move', ['gameid' => $data->two->gameid]));
     }
 
     /**

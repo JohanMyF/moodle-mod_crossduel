@@ -314,4 +314,95 @@ final class lobby_test extends \advanced_testcase {
         $this->assertSame('CD01', $gradeitem->idnumber);
         $this->assertEquals(48, $gradeitem->gradepass);
     }
+
+    /**
+     * An unanswered offer expires even when neither browser is open.
+     */
+    public function test_expired_offer(): void {
+        global $DB;
+        [$activity, $course, $context, $a, $ids] = $this->prepare_lobby(1);
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $ids[0]));
+        $game = multiplayer_manager::get_user_current_game($activity->id, $a);
+        $DB->set_field('crossduel_game', 'timecreated', time() - 901, ['id' => $game->id]);
+        $this->assertFalse(multiplayer_manager::user_is_busy($activity->id, $a));
+        $this->assertEmpty(multiplayer_manager::get_incoming_invites($activity->id, $ids[0]));
+        $this->assertFalse(game_control::change($activity->id, $game->id, 'invited', static fn() => true));
+        $this->setUser($a);
+        $partners = presence_manager::get_available_multiplayer_partners($activity, $course, $context, $a);
+        $this->assertEquals([$ids[0]], array_column($partners, 'id'));
+        $this->assertTrue(multiplayer_manager::create_invitation($activity, $a, $ids[0]));
+    }
+
+    /**
+     * A long pause in an accepted game does not erase progress.
+     */
+    public function test_paused_game(): void {
+        global $DB;
+        [$activity, , , $a, $ids] = $this->prepare_lobby(1);
+        multiplayer_manager::create_invitation($activity, $a, $ids[0]);
+        $game = multiplayer_manager::get_user_current_game($activity->id, $a);
+        multiplayer_manager::accept_invitation($game);
+        $DB->set_field('crossduel_game', 'timecreated', time() - WEEKSECS, ['id' => $game->id]);
+        $this->assertSame('active', multiplayer_manager::get_user_current_game($activity->id, $ids[0])->status);
+    }
+
+    /**
+     * The solo threshold applies to the sender too.
+     */
+    public function test_sender_threshold(): void {
+        global $DB;
+        [$activity, $course, $context, $a] = $this->prepare_lobby(1);
+        $attempt = attempt_manager::get_or_create_attempt($activity->id, $a);
+        $key = ['crossduelid' => $activity->id, 'sortorder' => 1];
+        $wordid = $DB->get_field('crossduel_word', 'id', $key, MUST_EXIST);
+        attempt_manager::store_attempt_word($attempt->id, $wordid, 'CAT', true);
+        $this->setUser($a);
+        $this->assertSame([], presence_manager::get_available_multiplayer_partners($activity, $course, $context, $a));
+    }
+
+    /**
+     * Teacher intervention is available with the proper course role.
+     */
+    public function test_teacher_list_access(): void {
+        [, $course, $context, $a] = $this->prepare_lobby(1);
+        $cm = get_coursemodule_from_id('crossduel', $context->instanceid);
+        $this->setUser($a);
+        $this->assertFalse(game_control::can_manage($cm));
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $this->setUser($teacher);
+        $this->assertTrue(game_control::can_manage($cm));
+    }
+
+    /**
+     * Editing the instructions must not renumber any word or invalidate the board.
+     */
+    public function test_edit_after_start(): void {
+        global $DB;
+        [$activity, , , $a] = $this->prepare_lobby(1);
+        attempt_manager::get_or_create_attempt($activity->id, $a);
+        $key = ['crossduelid' => $activity->id];
+        $before = $DB->get_records('crossduel_layoutslot', $key, 'id');
+        $this->assertNotEmpty($before);
+        $change = (object)['instance' => $activity->id, 'intro' => 'Read the clues first.'];
+        $this->assertTrue(crossduel_update_instance($change, null));
+        $this->assertEquals($before, $DB->get_records('crossduel_layoutslot', $key, 'id'));
+        $updated = $DB->get_record('crossduel', ['id' => $activity->id], '*', MUST_EXIST);
+        $this->assertEquals(1, $updated->layoutapproved);
+        $this->assertSame($change->intro, $updated->intro);
+        $this->expectException(\moodle_exception::class);
+        $change->wordlist = 'DOG|Pet';
+        crossduel_update_instance($change, null);
+    }
+
+    /**
+     * A submitted form from a different activity cannot end this game.
+     */
+    public function test_foreign_release(): void {
+        [$activity, , , $a, $ids] = $this->prepare_lobby(1);
+        multiplayer_manager::create_invitation($activity, $a, $ids[0]);
+        $game = multiplayer_manager::get_user_current_game($activity->id, $a);
+        $this->assertFalse(game_control::change($activity->id + 1, $game->id, 'invited', static fn() => true));
+        $this->assertTrue(multiplayer_manager::user_is_busy($activity->id, $a));
+    }
 }

@@ -47,7 +47,7 @@ class multiplayer_manager {
               FROM {crossduel_game}
              WHERE crossduelid = :crossduelid
                AND (playera = :userid1 OR playerb = :userid2)
-               AND status IN ('invited', 'active', 'completed')
+               AND (status IN ('active', 'completed') OR (status = 'invited' AND timecreated > :cutoff))
           ORDER BY id DESC
         ";
 
@@ -55,6 +55,7 @@ class multiplayer_manager {
             'crossduelid' => $crossduelid,
             'userid1' => $userid,
             'userid2' => $userid,
+            'cutoff' => game_control::cutoff(),
         ], 0, 1);
 
         if (!$records) {
@@ -74,11 +75,12 @@ class multiplayer_manager {
     public static function get_incoming_invites(int $crossduelid, int $userid): array {
         global $DB;
 
-        return $DB->get_records('crossduel_game', [
-            'crossduelid' => $crossduelid,
-            'playerb' => $userid,
-            'status' => 'invited',
-        ], 'id DESC');
+        return $DB->get_records_select(
+            'crossduel_game',
+            'crossduelid = ? AND playerb = ? AND status = ? AND timecreated > ?',
+            [$crossduelid, $userid, 'invited', game_control::cutoff()],
+            'id DESC'
+        );
     }
 
     /**
@@ -325,28 +327,14 @@ class multiplayer_manager {
      * @return int
      */
     public static function get_next_turn(stdClass $game, array $layoutrows, array $solvedwordids, int $currentuserid): int {
-        $playeradirection = ((int)$game->horizontalplayer === (int)$game->playera) ? 'H' : 'V';
-        $playerbdirection = ((int)$game->horizontalplayer === (int)$game->playerb) ? 'H' : 'V';
-
-        $playerahas = self::has_unsolved_direction_words($layoutrows, $solvedwordids, $playeradirection);
-        $playerbhas = self::has_unsolved_direction_words($layoutrows, $solvedwordids, $playerbdirection);
-
-        $otheruserid = ((int)$currentuserid === (int)$game->playera) ? (int)$game->playerb : (int)$game->playera;
-
-        if ((int)$otheruserid === (int)$game->playera && $playerahas) {
-            return (int)$game->playera;
-        }
-
-        if ((int)$otheruserid === (int)$game->playerb && $playerbhas) {
-            return (int)$game->playerb;
-        }
-
-        if ((int)$currentuserid === (int)$game->playera && $playerahas) {
-            return (int)$game->playera;
-        }
-
-        if ((int)$currentuserid === (int)$game->playerb && $playerbhas) {
-            return (int)$game->playerb;
+        $a = (int)$game->playera;
+        $b = (int)$game->playerb;
+        $other = $currentuserid === $a ? $b : $a;
+        foreach ([$other, $currentuserid] as $player) {
+            $direction = (int)$game->horizontalplayer === $player ? 'H' : 'V';
+            if (self::has_unsolved_direction_words($layoutrows, $solvedwordids, $direction)) {
+                return $player;
+            }
         }
 
         return (int)$game->currentturn;

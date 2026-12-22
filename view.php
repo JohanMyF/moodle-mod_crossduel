@@ -180,12 +180,17 @@ $completion = new completion_info($course);
                     \core\output\notification::NOTIFY_WARNING,
                 );
             } else {
-                $respond = static function (stdClass $fresh) use ($context, $USER): bool {
+                $respond = static function (stdClass $fresh) use ($context, $USER, $crossduel): bool {
                     if ((int)$fresh->playerb !== (int)$USER->id) {
                         return false;
                     }
                     if (!game_control::eligible($context, (int)$fresh->playera, (int)$fresh->playerb)) {
                         return false;
+                    }
+                    foreach ([$fresh->playera, $fresh->playerb] as $player) {
+                        if (presence_manager::user_has_passed_activity($crossduel, (int)$player)) {
+                            return false;
+                        }
                     }
                     multiplayer_manager::accept_invitation($fresh);
                     return true;
@@ -427,6 +432,9 @@ $completion = new completion_info($course);
             if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('submitanswer', '', PARAM_TEXT) !== '') {
                 require_sesskey();
 
+                if ($currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed'], true)) {
+                    redirect($crossduelviewurl, get_string('gamechanged', 'crossduel'));
+                }
                 $submittedwordid = required_param('wordid', PARAM_INT);
                 $submittedanswer = trim((string)required_param('useranswer', PARAM_TEXT));
 
@@ -564,6 +572,10 @@ $completion = new completion_info($course);
 
     echo $OUTPUT->heading(format_string($crossduel->name));
 
+    if (game_control::can_manage($cm)) {
+        $manageurl = new moodle_url('/mod/crossduel/manage.php', ['id' => $cm->id]);
+        echo html_writer::link($manageurl, get_string('managegames', 'crossduel'), ['class' => 'btn btn-secondary mb-3']);
+    }
     if (trim((string)$crossduel->intro) !== '') {
         echo $OUTPUT->box(format_module_intro('crossduel', $crossduel, $cm->id), 'generalbox mod_introbox', 'crossduelintro');
     }
@@ -700,7 +712,7 @@ $completion = new completion_info($course);
         foreach ($availablepartners as $partner) {
             $statuscontext['availablepartners'][] = [
             'userid' => (int)$partner->id,
-            'fullname' => s(fullname($partner)),
+            'fullname' => fullname($partner),
             'lastactive' => s($partner->crossduel_lastactive),
             'sesskey' => sesskey(),
             'actionurl' => $PAGE->url->out(false),

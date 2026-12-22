@@ -178,27 +178,25 @@ function crossduel_update_instance($data, $mform) {
 
     $data->id = $data->instance;
 
-    $hasgames = $DB->record_exists('crossduel_game', ['crossduelid' => $data->id]);
-    $hasattempts = $DB->record_exists('crossduel_attempt', ['crossduelid' => $data->id]);
-
-    if ($hasgames || $hasattempts) {
-        throw new moodle_exception(
-            'This Cross Duel activity already contains learner play data and can no longer be edited safely. ' .
-            'Please duplicate or create a new activity instead.'
-        );
-    }
-
+    $old = $DB->get_record('crossduel', ['id' => $data->id], '*', MUST_EXIST);
     $data->timemodified = time();
-
-    // Editing the activity invalidates any previously approved layout.
-    $data->layoutapproved = 0;
-
+    $wordlist = (string)($data->wordlist ?? $old->wordlist);
+    $changed = crossduel_parse_wordlist($wordlist) !== crossduel_parse_wordlist((string)$old->wordlist);
+    if (crossduel_has_history($data->id)) {
+        if ($changed || crossduel_rules_changed($old, $data)) {
+            throw new moodle_exception('ruleslocked', 'crossduel');
+        }
+    }
+    $data->intelligenthints = $old->intelligenthints;
+    $data->layoutapproved = $changed ? 0 : $old->layoutapproved;
+    $transaction = $DB->start_delegated_transaction();
     $result = $DB->update_record('crossduel', $data);
-
-    crossduel_refresh_word_rows((int)$data->id, (string)($data->wordlist ?? ''));
-    $DB->delete_records('crossduel_layoutslot', ['crossduelid' => $data->id]);
-
-    crossduel_grade_item_update($data);
+    if ($changed) {
+        crossduel_refresh_word_rows((int)$data->id, $wordlist);
+        $DB->delete_records('crossduel_layoutslot', ['crossduelid' => $data->id]);
+    }
+    crossduel_grade_item_update((object)((array)$data + (array)$old));
+    $transaction->allow_commit();
 
     return $result;
 }
@@ -539,4 +537,32 @@ function crossduel_reset_userdata($data): array {
         'item' => get_string('resetprogress', 'crossduel'),
         'error' => false,
     ]];
+}
+
+/**
+ * Check for existing learner state before replacing puzzle data.
+ *
+ * @param int $id Activity instance.
+ * @return bool
+ */
+function crossduel_has_history(int $id): bool {
+    global $DB;
+    $key = ['crossduelid' => $id];
+    return $DB->record_exists('crossduel_game', $key) || $DB->record_exists('crossduel_attempt', $key);
+}
+
+/**
+ * Compare settings that affect play or marks.
+ *
+ * @param stdClass $old Stored activity.
+ * @param stdClass $data Form changes.
+ * @return bool
+ */
+function crossduel_rules_changed(stdClass $old, stdClass $data): bool {
+    foreach (['grade', 'revealpercent', 'passpercentage'] as $field) {
+        if (isset($data->$field) && (float)$data->$field !== (float)$old->$field) {
+            return true;
+        }
+    }
+    return false;
 }

@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->dirroot . '/course/moodleform_mod.php');
+require_once(__DIR__ . '/lib.php');
 
 /**
  * Activity settings form for Cross Duel.
@@ -115,6 +116,14 @@ class mod_crossduel_mod_form extends moodleform_mod {
 
         $this->standard_grading_coursemodule_elements();
         $this->standard_coursemodule_elements();
+        if (!empty($this->current->instance) && crossduel_has_history((int)$this->current->instance)) {
+            foreach (['wordlist', 'revealpercent', 'passpercentage', 'grade'] as $field) {
+                if ($mform->elementExists($field)) {
+                    $mform->freeze($field);
+                }
+            }
+            $mform->addElement('static', 'lockednotice', '', get_string('ruleslocked', 'crossduel'));
+        }
         $this->add_action_buttons();
     }
 
@@ -128,52 +137,48 @@ class mod_crossduel_mod_form extends moodleform_mod {
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
 
+        if (!empty($this->current->instance) && crossduel_has_history((int)$this->current->instance)) {
+            return $errors;
+        }
         $rawtext = trim((string)($data['wordlist'] ?? ''));
 
-        if ($rawtext === '') {
-            $errors['wordlist'] = get_string('nowords', 'crossduel');
-        } else {
-            $lines = preg_split('/\r\n|\r|\n/', $rawtext);
-            $validcount = 0;
-
-            foreach ($lines as $line) {
-                $line = trim($line);
-                if ($line === '') {
-                    continue;
-                }
-
-                if (substr_count($line, '|') !== 1) {
-                    $errors['wordlist'] = get_string('invalidwordformat', 'crossduel');
-                    break;
-                }
-
-                [$word, $clue] = array_map('trim', explode('|', $line, 2));
-
-                if ($word === '' || $clue === '') {
-                    $errors['wordlist'] = get_string('invalidwordformat', 'crossduel');
-                    break;
-                }
-
-                $validcount++;
-            }
-
-            if (!isset($errors['wordlist'])) {
-                if ($validcount === 0) {
-                    $errors['wordlist'] = get_string('nowords', 'crossduel');
-                } else if ($validcount > 50) {
-                    $errors['wordlist'] = get_string('toomanywords', 'crossduel');
-                }
-            }
+        $problem = $this->check_words($rawtext);
+        if ($problem !== '') {
+            $errors['wordlist'] = get_string($problem, 'crossduel');
         }
 
-        if (!is_numeric($data['revealpercent']) || $data['revealpercent'] < 5 || $data['revealpercent'] > 50) {
-            $errors['revealpercent'] = get_string('revealpercentvalidation', 'crossduel');
-        }
-
-        if (!is_numeric($data['passpercentage']) || $data['passpercentage'] < 0 || $data['passpercentage'] > 100) {
-            $errors['passpercentage'] = get_string('passpercentagevalidation', 'crossduel');
+        $ranges = ['revealpercent' => [5, 50], 'passpercentage' => [0, 100]];
+        foreach ($ranges as $field => [$min, $max]) {
+            $value = $data[$field] ?? null;
+            if (!is_numeric($value) || $value < $min || $value > $max) {
+                $errors[$field] = get_string($field . 'validation', 'crossduel');
+            }
         }
 
         return $errors;
+    }
+
+    /**
+     * Check the number and structure of word and clue pairs.
+     *
+     * @param string $text Submitted word list.
+     * @return string Language key or an empty string.
+     */
+    private function check_words(string $text): string {
+        $lines = preg_split('/\R/u', $text, -1, PREG_SPLIT_NO_EMPTY);
+        $count = 0;
+        foreach ($lines as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            if (!preg_match('/^\s*[^|\s][^|]*\|\s*[^|\s][^|]*$/u', $line)) {
+                return 'invalidwordformat';
+            }
+            $count++;
+        }
+        if (!$count) {
+            return 'nowords';
+        }
+        return $count > 50 ? 'toomanywords' : '';
     }
 }

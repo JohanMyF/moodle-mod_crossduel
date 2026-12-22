@@ -21,30 +21,29 @@
 
     Example context (json):
     {
-        "actionurl": "/mod/crossduel/preview.php?id=1",
-        "sesskey": "example"
+        "actionurl": "/mod/crossduel/manage.php?id=1",
+        "sesskey": "example",
+        "games": [{"gameid": 1, "playera": "Lee", "playerb": "Sam", "state": "active", "label": "Active", "updated": "Today"}]
     }
 }}
-<form method="post" action="{{actionurl}}">
-    <fieldset>
-        <legend>{{#str}}releaseheading, crossduel{{/str}}</legend>
-        <label>
-            {{#str}}gameidentifier, crossduel{{/str}}
-            <input type="number" name="gameid" min="1" required>
-        </label>
-        <label>
-            {{#str}}gamestate, crossduel{{/str}}
-            <select name="expectedstatus">
-                <option value="invited">{{#str}}pendingoffer, crossduel{{/str}}</option>
-                <option value="active">{{#str}}ongoinggame, crossduel{{/str}}</option>
-            </select>
-        </label>
-        <label>
-            <input type="checkbox" name="confirmend" value="1" required>
-            {{#str}}confirmend, crossduel{{/str}}
-        </label>
-        <button type="submit" name="releasegame" value="1" class="btn btn-secondary">
-            {{#str}}endgame, crossduel{{/str}}
-        </button>
-    </fieldset>
-</form>
+{{^games}}
+    <p>{{#str}}noopenpairs, crossduel{{/str}}</p>
+{{/games}}
+{{#games}}
+    <form method="post" action="{{actionurl}}" class="card p-3 mt-3">
+        <fieldset>
+            <legend>{{playera}} &amp; {{playerb}} · {{label}} (#{{gameid}})</legend>
+            <p>{{#str}}lastmodified, core{{/str}} — {{updated}}</p>
+            <input type="hidden" name="sesskey" value="{{sesskey}}">
+            <input type="hidden" name="gameid" value="{{gameid}}">
+            <input type="hidden" name="expectedstatus" value="{{state}}">
+            <label>
+                <input type="checkbox" name="confirmend" value="1" required>
+                {{#str}}confirmend, crossduel{{/str}}
+            </label>
+            <button type="submit" name="releasegame" value="1" class="btn btn-secondary">
+                {{#str}}endgame, crossduel{{/str}}
+            </button>
+        </fieldset>
+    </form>
+{{/games}}

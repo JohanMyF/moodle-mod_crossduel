@@ -75,6 +75,13 @@ class get_game_state extends external_api {
         $game = multiplayer_manager::get_user_current_game((int)$crossduel->id, (int)$USER->id);
 
         if (!$game) {
+            $DB->set_field_select(
+                'crossduel_presence',
+                'lastseen',
+                time(),
+                'crossduelid = ? AND userid = ? AND lastseen < ?',
+                [$crossduel->id, $USER->id, time() - 60]
+            );
             return [
                 'hasgame' => 0,
                 'gameid' => 0,

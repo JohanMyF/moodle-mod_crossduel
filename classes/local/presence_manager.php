@@ -105,10 +105,15 @@ class presence_manager {
             return [];
         }
 
+        if (self::user_has_passed_activity($crossduel, $currentuserid)) {
+            return [];
+        }
         // Ask Moodle for the eligible enrolments once, including module-level permission overrides.
         [$enrolled, $params] = get_enrolled_sql($context, 'mod/crossduel:play', 0, true);
         $params['cdinstance'] = (int)$crossduel->id;
         $params['cdself'] = $currentuserid;
+        $params['expirega'] = game_control::cutoff();
+        $params['expiregb'] = game_control::cutoff();
         $params['cdcutoff'] = time() - 180;
         $sql = "SELECT u.id, u.firstname, u.lastname, u.firstnamephonetic, u.lastnamephonetic,
                        u.middlename, u.alternatename, p.lastseen
@@ -122,12 +127,14 @@ class presence_manager {
                    AND NOT EXISTS (
                        SELECT 1 FROM {crossduel_game} ga
                         WHERE ga.crossduelid = p.crossduelid AND ga.playera = p.userid
-                          AND ga.status IN ('invited', 'active', 'completed')
+                          AND (ga.status IN ('active', 'completed')
+                               OR (ga.status = 'invited' AND ga.timecreated > :expirega))
                    )
                    AND NOT EXISTS (
                        SELECT 1 FROM {crossduel_game} gb
                         WHERE gb.crossduelid = p.crossduelid AND gb.playerb = p.userid
-                          AND gb.status IN ('invited', 'active', 'completed')
+                          AND (gb.status IN ('active', 'completed')
+                               OR (gb.status = 'invited' AND gb.timecreated > :expiregb))
                    )";
         $candidates = $DB->get_records_sql($sql, $params);
         if (!$candidates) {

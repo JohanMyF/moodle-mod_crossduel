@@ -260,87 +260,32 @@ function crossduel_find_placement_for_entry(array $entry, array $placedwords, ar
 function crossduel_is_placement_legal(array $placement, array $grid): bool {
     $word = $placement['normalized'];
     $length = core_text::strlen($word);
-    $dir = $placement['direction'];
-    $startrow = (int)$placement['startrow'];
-    $startcol = (int)$placement['startcol'];
+    $step = $placement['direction'] === 'H' ? 1 : 0;
+    $down = 1 - $step;
+    $row = (int)$placement['startrow'];
+    $col = (int)$placement['startcol'];
 
-    /*
-     * -------------------------------------------------------------
-     * Rule 1: before/after cells must be empty
-     * -------------------------------------------------------------
-     */
-    if ($dir === 'H') {
-        if (crossduel_grid_has_cell($grid, $startrow, $startcol - 1)) {
-            return false;
-        }
-        if (crossduel_grid_has_cell($grid, $startrow, $startcol + $length)) {
-            return false;
-        }
-    } else {
-        if (crossduel_grid_has_cell($grid, $startrow - 1, $startcol)) {
-            return false;
-        }
-        if (crossduel_grid_has_cell($grid, $startrow + $length, $startcol)) {
-            return false;
-        }
+    if (crossduel_grid_has_cell($grid, $row - $down, $col - $step)) {
+        return false;
     }
-
-    /*
-     * -------------------------------------------------------------
-     * Rule 2: every cell must be empty or matching
-     * -------------------------------------------------------------
-     * Rule 3: non-intersecting cells must not side-touch another word
-     * -------------------------------------------------------------
-     */
+    if (crossduel_grid_has_cell($grid, $row + $length * $down, $col + $length * $step)) {
+        return false;
+    }
     for ($i = 0; $i < $length; $i++) {
-        $letter = core_text::substr($word, $i, 1);
-
-        if ($dir === 'H') {
-            $row = $startrow;
-            $col = $startcol + $i;
-        } else {
-            $row = $startrow + $i;
-            $col = $startcol;
-        }
-
         $existing = crossduel_grid_get_cell($grid, $row, $col);
-
-        if ($existing !== null && $existing !== $letter) {
+        if ($existing === null) {
+            if (crossduel_grid_has_cell($grid, $row - $step, $col - $down)) {
+                return false;
+            }
+            if (crossduel_grid_has_cell($grid, $row + $step, $col + $down)) {
+                return false;
+            }
+        } else if ($existing !== core_text::substr($word, $i, 1)) {
             return false;
         }
-
-        $isintersection = ($existing === $letter);
-
-        /*
-         * For newly occupied cells only, check side adjacency.
-         *
-         * Horizontal word:
-         * - above and below must be empty
-         *
-         * Vertical word:
-         * - left and right must be empty
-         *
-         * Intersections are exempt because they are the intended crossing.
-         */
-        if (!$isintersection) {
-            if ($dir === 'H') {
-                if (crossduel_grid_has_cell($grid, $row - 1, $col)) {
-                    return false;
-                }
-                if (crossduel_grid_has_cell($grid, $row + 1, $col)) {
-                    return false;
-                }
-            } else {
-                if (crossduel_grid_has_cell($grid, $row, $col - 1)) {
-                    return false;
-                }
-                if (crossduel_grid_has_cell($grid, $row, $col + 1)) {
-                    return false;
-                }
-            }
-        }
+        $row += $down;
+        $col += $step;
     }
-
     return true;
 }
 

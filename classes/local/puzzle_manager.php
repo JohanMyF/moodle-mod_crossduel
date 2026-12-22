@@ -448,32 +448,16 @@ class puzzle_manager {
             }
         }
 
-        $uniqueoccupied = [];
-
+        $occupied = [];
         foreach ($allcells as $cell) {
-            $key = $cell['row'] . ':' . $cell['col'];
-            $uniqueoccupied[$key] = true;
+            $occupied[$cell['row'] . ':' . $cell['col']] = true;
         }
-
-        $totaloccupied = count($uniqueoccupied);
-
-        if ($totaloccupied > 0) {
-            $targetcount = (int)ceil(($revealpercent / 100) * $totaloccupied);
-            $targetcount = max(1, $targetcount);
-
-            if (count($revealed) < $targetcount) {
-                foreach ($allcells as $cell) {
-                    $key = $cell['row'] . ':' . $cell['col'];
-
-                    if (!isset($revealed[$key])) {
-                        $revealed[$key] = true;
-                    }
-
-                    if (count($revealed) >= $targetcount) {
-                        break;
-                    }
-                }
+        $target = max(1, (int)ceil(($revealpercent / 100) * count($occupied)));
+        foreach ($occupied as $key => $unused) {
+            if (count($revealed) >= $target) {
+                break;
             }
+            $revealed[$key] = true;
         }
 
         foreach ($layoutrows as $row) {

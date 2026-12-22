@@ -44,20 +44,7 @@ $PAGE->set_title(get_string('previewtitle', 'crossduel', format_string($crossdue
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_pagelayout('incourse');
 
-$canrelease = has_capability('moodle/course:manageactivities', $context)
-    && (groups_get_activity_groupmode($cm) != SEPARATEGROUPS || has_capability('moodle/site:accessallgroups', $context));
-if ($canrelease && $_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('releasegame', 0, PARAM_BOOL)) {
-    require_sesskey();
-    $gameid = required_param('gameid', PARAM_INT);
-    $expected = required_param('expectedstatus', PARAM_ALPHA);
-    if (optional_param('confirmend', 0, PARAM_BOOL)) {
-        $closed = \mod_crossduel\local\game_control::release($cm, $gameid, $expected, true);
-        if ($closed) {
-            redirect($PAGE->url, get_string('gamereleased', 'crossduel'), null, \core\output\notification::NOTIFY_SUCCESS);
-        }
-    }
-    redirect($PAGE->url, get_string('gamechanged', 'crossduel'), null, \core\output\notification::NOTIFY_WARNING);
-}
+$locked = crossduel_has_history((int)$crossduel->id);
 
 $entries = crossduel_preview_parse_wordlist((string)$crossduel->wordlist);
 $layoutresult = crossduel_generate_draft_layout($entries);
@@ -74,7 +61,9 @@ $approvalsuccess = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('approvelayout', '', PARAM_TEXT) !== '') {
     require_sesskey();
 
-    if (empty($layoutresult['placed'])) {
+    if ($locked) {
+        $approvalmessage = get_string('ruleslocked', 'crossduel');
+    } else if (empty($layoutresult['placed'])) {
         $approvalmessage = get_string('nodraft', 'crossduel');
     } else {
         try {
@@ -294,7 +283,7 @@ echo html_writer::start_div('crossduel-action-row');
 echo html_writer::link($editurl, get_string('editsettings', 'crossduel'), ['class' => 'btn btn-secondary']);
 echo html_writer::link($viewurl, get_string('backtoactivity', 'crossduel'), ['class' => 'btn btn-secondary']);
 
-if (!empty($layoutresult['placed'])) {
+if (!$locked && !empty($layoutresult['placed'])) {
     echo html_writer::start_tag('form', [
         'method' => 'post',
         'action' => $PAGE->url->out(false),
@@ -319,13 +308,5 @@ if (!empty($layoutresult['placed'])) {
 
 echo html_writer::end_div();
 echo $OUTPUT->box_end();
-
-if ($canrelease) {
-    $control = [
-        'actionurl' => $PAGE->url->out(false),
-        'sesskey' => sesskey(),
-    ];
-    echo $OUTPUT->render_from_template('mod_crossduel/release_game', $control);
-}
 
 echo $OUTPUT->footer();

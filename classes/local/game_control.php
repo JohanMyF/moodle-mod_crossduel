@@ -31,6 +31,9 @@ use stdClass;
  * Enforce group boundaries and serialise game transitions.
  */
 final class game_control {
+    /** @var int Minutes allowed to answer a new invitation. */
+    public const INVITE_MINUTES = 15;
+
     /**
      * Return eligible group peers, or null when no restriction applies.
      *
@@ -103,7 +106,10 @@ final class game_control {
         }
         try {
             $game = $DB->get_record('crossduel_game', ['id' => $id, 'crossduelid' => $instance, 'status' => $expected]);
-            return $game && $change($game);
+            if (!$game || self::expired($game)) {
+                return false;
+            }
+            return $change($game);
         } finally {
             $lock->release();
         }
@@ -149,5 +155,39 @@ final class game_control {
             return true;
         };
         return self::change((int)$cm->instance, $id, $expected, $close);
+    }
+
+    /**
+     * Determine the earliest acceptable invitation time.
+     *
+     * @return int
+     */
+    public static function cutoff(): int {
+        return time() - self::INVITE_MINUTES * MINSECS;
+    }
+
+    /**
+     * Old invitations cannot be accepted. Active games remain resumable.
+     *
+     * @param stdClass $game Game row.
+     * @return bool
+     */
+    public static function expired(stdClass $game): bool {
+        return $game->status === 'invited' && (int)$game->timecreated <= self::cutoff();
+    }
+
+    /**
+     * Check the teacher's management rights for this activity.
+     *
+     * @param stdClass $cm Course module.
+     * @return bool
+     */
+    public static function can_manage(stdClass $cm): bool {
+        $context = context_module::instance($cm->id);
+        if (!has_capability('moodle/course:manageactivities', $context)) {
+            return false;
+        }
+        return groups_get_activity_groupmode($cm) != SEPARATEGROUPS ||
+            has_capability('moodle/site:accessallgroups', $context);
     }
 }
