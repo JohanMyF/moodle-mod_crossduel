@@ -1,7 +1,7 @@
 name: CrossDuel live multiplayer - 20 clues
 on:
   push:
-    branches: [qa-0.3]
+    branches: ['qa-*']
     paths:
       - 'version.php'
       - '.github/workflows/live-browsers.yml'

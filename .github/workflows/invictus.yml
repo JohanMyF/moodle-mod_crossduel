@@ -1,7 +1,7 @@
 name: CrossDuel - Operation Invictus v2
 on:
   push:
-    branches: [qa-0.3]
+    branches: ['qa-*']
     paths:
       - 'version.php'
       - '.github/workflows/invictus.yml'

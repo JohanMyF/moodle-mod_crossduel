@@ -2,7 +2,7 @@ name: CrossDuel baseline
 
 on:
   push:
-    branches: [qa-0.3, main]
+    branches: ['qa-*', main]
   workflow_dispatch:
 
 permissions:

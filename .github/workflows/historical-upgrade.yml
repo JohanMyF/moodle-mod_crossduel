@@ -1,7 +1,7 @@
 name: CrossDuel historical upgrade
 on:
   push:
-    branches: [qa-0.3]
+    branches: ['qa-*']
     paths:
       - '.github/workflows/historical-upgrade.yml'
       - 'db/**'

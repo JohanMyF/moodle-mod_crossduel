@@ -2,7 +2,7 @@ name: CrossDuel compatibility (30 environments)
 
 on:
   push:
-    branches: [qa-0.3]
+    branches: ['qa-*']
     paths:
       - 'version.php'
       - 'tests/**'

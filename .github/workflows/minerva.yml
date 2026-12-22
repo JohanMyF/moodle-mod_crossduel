@@ -1,7 +1,7 @@
 name: CrossDuel endurance - Professor Minerva
 on:
   push:
-    branches: [qa-0.3]
+    branches: ['qa-*']
     paths:
       - '.github/workflows/minerva.yml'
       - '**/*.php'
