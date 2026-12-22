@@ -27,7 +27,7 @@
 /**
  * Structure step to restore one Cross Duel activity.
  */
-class restore_crossduel_activity_structure_step extends restore_activity_structure_step {
+class restore_crossduel_structure_step extends restore_activity_structure_step {
     /**
      * Define the structure to be restored.
      *

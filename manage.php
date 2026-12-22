@@ -51,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('releasegame', 0, PA
     $gameid = required_param('gameid', PARAM_INT);
     $expected = required_param('expectedstatus', PARAM_ALPHA);
     if (optional_param('confirmend', 0, PARAM_BOOL)) {
-        $closed = \mod_crossduel\local\game_control::release($cm, $gameid, $expected, true);
+        $closed = \mod_crossduel\local\game_control::release_by_teacher($cm, $gameid, $expected);
         if ($closed) {
             redirect($PAGE->url, get_string('gamereleased', 'crossduel'), null, \core\output\notification::NOTIFY_SUCCESS);
         }

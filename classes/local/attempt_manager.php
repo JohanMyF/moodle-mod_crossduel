@@ -142,7 +142,7 @@ class attempt_manager {
 
         $allsolved = true;
 
-        foreach ($requiredwordids as $wordid => $unused) {
+        foreach (array_keys($requiredwordids) as $wordid) {
             if (!isset($solvedwordids[$wordid])) {
                 $allsolved = false;
                 break;

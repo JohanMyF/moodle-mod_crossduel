@@ -35,53 +35,7 @@ function xmldb_crossduel_upgrade($oldversion) {
     $dbman = $DB->get_manager();
 
     if ($oldversion < 2026033002) {
-        /*
-         * ---------------------------------------------------------
-         * Table: crossduel_attempt
-         * ---------------------------------------------------------
-         */
-        $table = new xmldb_table('crossduel_attempt');
-
-        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
-        $table->add_field('crossduelid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-        $table->add_field('status', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, 'inprogress');
-        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-        $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-
-        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
-
-        $table->add_index('crossduelid_idx', XMLDB_INDEX_NOTUNIQUE, ['crossduelid']);
-        $table->add_index('userid_idx', XMLDB_INDEX_NOTUNIQUE, ['userid']);
-        $table->add_index('crossduel_user_idx', XMLDB_INDEX_UNIQUE, ['crossduelid', 'userid']);
-
-        if (!$dbman->table_exists($table)) {
-            $dbman->create_table($table);
-        }
-
-        /*
-         * ---------------------------------------------------------
-         * Table: crossduel_attempt_word
-         * ---------------------------------------------------------
-         */
-        $table = new xmldb_table('crossduel_attempt_word');
-
-        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
-        $table->add_field('attemptid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-        $table->add_field('wordid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-        $table->add_field('issolved', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
-        $table->add_field('useranswer', XMLDB_TYPE_TEXT, null, null, null, null, null);
-        $table->add_field('timeanswered', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-
-        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
-
-        $table->add_index('attemptid_idx', XMLDB_INDEX_NOTUNIQUE, ['attemptid']);
-        $table->add_index('wordid_idx', XMLDB_INDEX_NOTUNIQUE, ['wordid']);
-        $table->add_index('attempt_word_idx', XMLDB_INDEX_UNIQUE, ['attemptid', 'wordid']);
-
-        if (!$dbman->table_exists($table)) {
-            $dbman->create_table($table);
-        }
+        crossduel_upgrade_attempt_tables($dbman);
 
         /*
          * Savepoint
@@ -158,4 +112,59 @@ function xmldb_crossduel_upgrade($oldversion) {
     }
 
     return true;
+}
+
+/**
+ * Create the original attempt tables when upgrading an early installation.
+ *
+ * @param database_manager $dbman Database schema manager.
+ */
+function crossduel_upgrade_attempt_tables(database_manager $dbman): void {
+    /*
+     * ---------------------------------------------------------
+     * Table: crossduel_attempt
+     * ---------------------------------------------------------
+     */
+    $table = new xmldb_table('crossduel_attempt');
+
+    $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+    $table->add_field('crossduelid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+    $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+    $table->add_field('status', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, 'inprogress');
+    $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+    $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+
+    $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+
+    $table->add_index('crossduelid_idx', XMLDB_INDEX_NOTUNIQUE, ['crossduelid']);
+    $table->add_index('userid_idx', XMLDB_INDEX_NOTUNIQUE, ['userid']);
+    $table->add_index('crossduel_user_idx', XMLDB_INDEX_UNIQUE, ['crossduelid', 'userid']);
+
+    if (!$dbman->table_exists($table)) {
+        $dbman->create_table($table);
+    }
+
+    /*
+     * ---------------------------------------------------------
+     * Table: crossduel_attempt_word
+     * ---------------------------------------------------------
+     */
+    $table = new xmldb_table('crossduel_attempt_word');
+
+    $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+    $table->add_field('attemptid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+    $table->add_field('wordid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+    $table->add_field('issolved', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+    $table->add_field('useranswer', XMLDB_TYPE_TEXT, null, null, null, null, null);
+    $table->add_field('timeanswered', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+
+    $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+
+    $table->add_index('attemptid_idx', XMLDB_INDEX_NOTUNIQUE, ['attemptid']);
+    $table->add_index('wordid_idx', XMLDB_INDEX_NOTUNIQUE, ['wordid']);
+    $table->add_index('attempt_word_idx', XMLDB_INDEX_UNIQUE, ['attemptid', 'wordid']);
+
+    if (!$dbman->table_exists($table)) {
+        $dbman->create_table($table);
+    }
 }

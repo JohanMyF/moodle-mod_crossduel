@@ -273,15 +273,7 @@ class multiplayer_manager {
      * @return string
      */
     public static function get_user_direction(stdClass $game, int $userid): string {
-        if ((int)$game->horizontalplayer === $userid) {
-            return 'H';
-        }
-
-        if ((int)$game->verticalplayer === $userid) {
-            return 'V';
-        }
-
-        return '';
+        return turn_manager::get_user_direction($game, $userid);
     }
 
     /**
@@ -292,7 +284,7 @@ class multiplayer_manager {
      * @return bool
      */
     public static function word_allowed(stdClass $row, string $userdirection): bool {
-        return $userdirection !== '' && $row->direction === $userdirection;
+        return turn_manager::word_allowed($row, $userdirection);
     }
 
     /**
@@ -304,17 +296,7 @@ class multiplayer_manager {
      * @return bool
      */
     public static function has_unsolved_direction_words(array $layoutrows, array $solvedwordids, string $direction): bool {
-        foreach ($layoutrows as $row) {
-            if ($row->direction !== $direction) {
-                continue;
-            }
-
-            if (!isset($solvedwordids[(int)$row->wordid])) {
-                return true;
-            }
-        }
-
-        return false;
+        return turn_manager::has_unsolved_direction_words($layoutrows, $solvedwordids, $direction);
     }
 
     /**
@@ -327,17 +309,7 @@ class multiplayer_manager {
      * @return int
      */
     public static function get_next_turn(stdClass $game, array $layoutrows, array $solvedwordids, int $currentuserid): int {
-        $a = (int)$game->playera;
-        $b = (int)$game->playerb;
-        $other = $currentuserid === $a ? $b : $a;
-        foreach ([$other, $currentuserid] as $player) {
-            $direction = (int)$game->horizontalplayer === $player ? 'H' : 'V';
-            if (self::has_unsolved_direction_words($layoutrows, $solvedwordids, $direction)) {
-                return $player;
-            }
-        }
-
-        return (int)$game->currentturn;
+        return turn_manager::get_next_turn($game, $layoutrows, $solvedwordids, $currentuserid);
     }
 
     /**
@@ -445,7 +417,7 @@ class multiplayer_manager {
 
         $solved = self::get_solved_word_ids($game);
 
-        foreach ($required as $wordid => $unused) {
+        foreach (array_keys($required) as $wordid) {
             if (!isset($solved[$wordid])) {
                 return;
             }

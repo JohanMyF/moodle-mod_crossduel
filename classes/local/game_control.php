@@ -121,30 +121,50 @@ final class game_control {
      * @param stdClass $cm Course module.
      * @param int $id Game identifier.
      * @param string $expected State shown on the form.
-     * @param bool $teacher Whether to require teacher permissions.
      * @return bool
      */
-    public static function release(stdClass $cm, int $id, string $expected, bool $teacher = false): bool {
+    public static function release(stdClass $cm, int $id, string $expected): bool {
         global $USER;
 
+        require_capability('mod/crossduel:play', context_module::instance($cm->id));
+        return self::close_game($cm, $id, $expected, (int)$USER->id);
+    }
+
+    /**
+     * Release an unfinished game after checking teacher and group access.
+     *
+     * @param stdClass $cm Course module.
+     * @param int $id Game identifier.
+     * @param string $expected State shown on the form.
+     * @return bool
+     */
+    public static function release_by_teacher(stdClass $cm, int $id, string $expected): bool {
+        $context = context_module::instance($cm->id);
+        require_capability('moodle/course:manageactivities', $context);
+        if (groups_get_activity_groupmode($cm) == SEPARATEGROUPS) {
+            require_capability('moodle/site:accessallgroups', $context);
+        }
+        return self::close_game($cm, $id, $expected, null);
+    }
+
+    /**
+     * Close a game only while it remains in the requested unfinished state.
+     *
+     * @param stdClass $cm Course module.
+     * @param int $id Game identifier.
+     * @param string $expected State shown on the form.
+     * @param int|null $userid Required participant or null for an authorised teacher.
+     * @return bool
+     */
+    private static function close_game(stdClass $cm, int $id, string $expected, ?int $userid): bool {
         if (!in_array($expected, ['invited', 'active'], true)) {
             return false;
         }
-        $context = context_module::instance($cm->id);
-        if ($teacher) {
-            require_capability('moodle/course:manageactivities', $context);
-            if (groups_get_activity_groupmode($cm) == SEPARATEGROUPS) {
-                require_capability('moodle/site:accessallgroups', $context);
-            }
-        } else {
-            require_capability('mod/crossduel:play', $context);
-        }
-        $userid = (int)$USER->id;
-        $close = static function (stdClass $game) use ($teacher, $userid): bool {
+        $close = static function (stdClass $game) use ($userid): bool {
             global $DB;
 
             $players = [(int)$game->playera, (int)$game->playerb];
-            if (!$teacher && !in_array($userid, $players, true)) {
+            if ($userid !== null && !in_array($userid, $players, true)) {
                 return false;
             }
             $DB->update_record('crossduel_game', (object)[
