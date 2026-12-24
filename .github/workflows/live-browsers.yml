@@ -377,11 +377,31 @@ jobs:
               const entry=plan[id];
               assert.equal(entry.direction,direction);
               assert.ok((await option.innerText()).includes(entry.clue),'Unexpected clue text');
+              assert.equal(await form.locator('option:disabled').count(),0,'Solved choices must stay out of the answer form');
+              assert.equal(await form.locator('select').inputValue(),id,'Unexpected default clue');
+              if (round===5 && direction==='H') {
+                  // Reproduce the missing field without changing the answer, session or game.
+                  await form.locator('input[name=useranswer]').fill(entry.word.toLowerCase());
+                  await form.evaluate(f=>f.addEventListener('formdata',event=>event.formData.delete('wordid'),{once:true}));
+                  const [request] = await Promise.all([
+                      page.waitForRequest(r=>r.method()==='POST' && r.url().includes('/mod/crossduel/view.php')),
+                      form.locator(submit).click()
+                  ]);
+                  const sent = new URLSearchParams(request.postData());
+                  assert.equal(sent.has('wordid'),false);
+                  assert.equal(sent.get('useranswer'),entry.word.toLowerCase());
+                  await page.getByText('No valid clue was received.',{exact:false}).first().waitFor({state:'visible'});
+                  await form.waitFor({state:'visible'});
+                  assert.equal(await form.locator('select').inputValue(),id);
+                  assert.equal(await options.count(),10-round);
+                  assert.equal(await form.locator('input[name=useranswer]').inputValue(),'');
+                  log('PASS missing wordid retained the turn and clue. Retrying in lowercase.');
+              }
               await form.locator('select').selectOption(id);
               if([0,4,9].includes(round)) await capture(page,label);
               const input = form.locator('input[name=useranswer]');
               await input.focus();
-              await page.keyboard.type(entry.word);
+              await page.keyboard.type(round===5 && direction==='H' ? entry.word.toLowerCase() : entry.word);
               await page.keyboard.press('Tab');
               assert.ok(await form.locator(submit).evaluate(el=>document.activeElement===el),'Tab did not reach Submit');
               await Promise.all([page.waitForRequest(req=>req.method()==='POST' && req.url().includes('/mod/crossduel/view.php')),
