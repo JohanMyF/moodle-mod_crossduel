@@ -41,6 +41,7 @@ $string['boardnote_multiplayer'] = 'Numbers mark the start of clues. Blue cells 
 $string['boardnote_single'] = 'Numbered cells mark the start of clues. Blue-tinted cells are prefilled clue letters. Hidden cells will become visible when you solve a word.';
 $string['boardtitle'] = 'Cross Duel board';
 $string['chooseclue'] = 'Choose clue';
+$string['choosetoanswer'] = 'No valid clue was received. Choose a clue and enter your answer again. No answer was recorded.';
 $string['chooseyourclue'] = 'Choose your clue';
 $string['clues'] = 'Clues';
 $string['completed_board'] = 'You can review the completed board on this page.';

@@ -54,11 +54,9 @@
             {{#str}} chooseclue, crossduel {{/str}}
         </label>
 
-        <select name="wordid" id="wordid">
+        <select name="wordid" id="wordid" required>
             {{#clueselectoptions}}
-                <option value="{{wordid}}"
-                    {{#selected}}selected{{/selected}}
-                    {{#disabled}}disabled{{/disabled}}>
+                <option value="{{wordid}}">
                     {{label}}
                 </option>
             {{/clueselectoptions}}

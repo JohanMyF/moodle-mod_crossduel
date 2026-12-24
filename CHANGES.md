@@ -1,3 +1,11 @@
+# Cross Duel 0.3.1 RC5
+
+Build 2026122400 for Sandbox testing. No database schema change.
+
+- List only unsolved answers in each clue selector. Solved clues remain visible in the clue list.
+- Keep the turn and score unchanged if the selected clue is missing. Ask the player to choose again.
+- Hide the answer form when the player has no remaining clues in their direction.
+
 # Cross Duel 0.3.1 RC4
 
 Build 2026122202 for Sandbox testing. No database schema change.

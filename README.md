@@ -75,7 +75,7 @@ For a new cohort, explicitly select the Cross Duel progress option in course res
 
 ## Installation and upgrades
 
-Cross Duel 0.3.1 RC4 (build 2026122202). Back up the database, Moodle data and code together before upgrading. Use Moodle’s plugin installer or replace the plugin directory under the active Moodle mod directory. Keep the folder name crossduel. Complete the upgrade through Site administration > Notifications. Never uninstall the previous activity to upgrade it.
+Cross Duel 0.3.1 RC5 (build 2026122400). Back up the database, Moodle data and code together before upgrading. Use Moodle’s plugin installer or replace the plugin directory under the active Moodle mod directory. Keep the folder name crossduel. Complete the upgrade through Site administration > Notifications. Never uninstall the previous activity to upgrade it.
 
 Check the plugin directory listing for verified Moodle versions. The minimum in version.php is an installation requirement. Compatibility results apply only to the combinations tested.
 

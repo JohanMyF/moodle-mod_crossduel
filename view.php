@@ -313,15 +313,15 @@ $completion = new completion_info($course);
         }
 
         $submissionrows = puzzle_manager::get_approved_layout_rows((int)$crossduel->id);
-        $submittedwordid = required_param('wordid', PARAM_INT);
-        $submittedanswer = trim((string)required_param('useranswer', PARAM_TEXT));
+        $submittedwordid = optional_param('wordid', 0, PARAM_INT);
+        $submittedanswer = trim((string)optional_param('useranswer', '', PARAM_TEXT));
 
         $targetrow = answer_manager::find_target_row($submissionrows, $submittedwordid);
 
         if (!$targetrow) {
             redirect(
                 $crossduelviewurl,
-                get_string('mp_clue_missing', 'crossduel'),
+                get_string('choosetoanswer', 'crossduel'),
                 null,
                 \core\output\notification::NOTIFY_WARNING,
             );
@@ -437,15 +437,15 @@ $completion = new completion_info($course);
                 if ($currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed'], true)) {
                     redirect($crossduelviewurl, get_string('gamechanged', 'crossduel'));
                 }
-                $submittedwordid = required_param('wordid', PARAM_INT);
-                $submittedanswer = trim((string)required_param('useranswer', PARAM_TEXT));
+                $submittedwordid = optional_param('wordid', 0, PARAM_INT);
+                $submittedanswer = trim((string)optional_param('useranswer', '', PARAM_TEXT));
 
                 $targetrow = answer_manager::find_target_row($layoutrows, $submittedwordid);
 
                 if (!$targetrow) {
                     redirect(
                         $crossduelviewurl,
-                        get_string('error_notfound', 'crossduel'),
+                        get_string('choosetoanswer', 'crossduel'),
                         null,
                         \core\output\notification::NOTIFY_WARNING,
                     );
@@ -508,64 +508,30 @@ $completion = new completion_info($course);
     * Build one combined clue selection list and detect completion
     * -------------------------------------------------------------
     */
-    $clueselectoptions = [];
-    $firstunsolvedwordid = 0;
+    $singleplayeroptions = [];
+    $multiplayeroptions = [];
     $allwordssolved = !empty($layoutrows);
-
-    if (!empty($layoutrows)) {
-        foreach ($layoutrows as $row) {
-            $directionlabel = ($row->direction === 'H') ? get_string('across', 'crossduel') : get_string('down', 'crossduel');
-            $issolved = isset($solvedwordids[(int)$row->wordid]);
-
-            if (!$issolved && $firstunsolvedwordid === 0) {
-                $firstunsolvedwordid = (int)$row->wordid;
-            }
-
-            if (!$issolved) {
-                $allwordssolved = false;
-            }
-
-            $clueselectoptions[] = [
-            'wordid' => (int)$row->wordid,
-            'label' => $row->cluenumber . ' ' . $directionlabel . ' - ' . $row->cluetext,
-            'solved' => $issolved,
-            ];
-        }
-    }
-
-    /*
-    * -------------------------------------------------------------
-    * Page styles
-    * -------------------------------------------------------------
-    */
-
-    $multiplayerclueselectoptions = [];
-    $multiplayerallsolved = !empty($layoutrows);
-
-    if (!empty($layoutrows) && $currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed'])) {
+    $userdirection = '';
+    if ($currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed'], true)) {
         $userdirection = multiplayer_manager::get_user_direction($currentmultiplayergame, (int)$USER->id);
-
-        foreach ($layoutrows as $row) {
-            $issolved = isset($solvedwordids[(int)$row->wordid]);
-
-            if (!$issolved) {
-                $multiplayerallsolved = false;
-            }
-
-            if (!multiplayer_manager::word_allowed($row, $userdirection)) {
-                continue;
-            }
-
-            $directionlabel = ($row->direction === 'H') ? get_string('across', 'crossduel') : get_string('down', 'crossduel');
-            $multiplayerclueselectoptions[] = [
-            'wordid' => (int)$row->wordid,
-            'label' => $row->cluenumber . ' ' . $directionlabel . ' - ' . $row->cluetext,
-            'solved' => $issolved,
-            ];
-        }
     }
 
-
+    // Solved clues stay in the clue list, but never become disabled form choices.
+    foreach ($layoutrows as $row) {
+        if (isset($solvedwordids[(int)$row->wordid])) {
+            continue;
+        }
+        $allwordssolved = false;
+        $directionlabel = get_string($row->direction === 'H' ? 'across' : 'down', 'crossduel');
+        $option = [
+            'wordid' => (int)$row->wordid,
+            'label' => $row->cluenumber . ' ' . $directionlabel . ' - ' . $row->cluetext,
+        ];
+        $singleplayeroptions[] = $option;
+        if (multiplayer_manager::word_allowed($row, $userdirection)) {
+            $multiplayeroptions[] = $option;
+        }
+    }
 
     $renderer = $PAGE->get_renderer('mod_crossduel');
 
@@ -755,17 +721,6 @@ $completion = new completion_info($course);
 
     $hassingleplayerpanel = !$allwordssolved
         && !($currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed']));
-    $singleplayeroptions = [];
-
-    foreach ($clueselectoptions as $option) {
-        $singleplayeroptions[] = [
-        'wordid' => (int)$option['wordid'],
-        'label' => $option['solved'] ? '✓ ' . $option['label'] : $option['label'],
-        'selected' => !$option['solved'] && (int)$option['wordid'] === (int)$firstunsolvedwordid,
-        'disabled' => !empty($option['solved']),
-        ];
-    }
-
     $singleplayercontext = [
     'hassingleplayerpanel' => $hassingleplayerpanel,
     'solvedcount' => count($solvedwordids),
@@ -780,25 +735,6 @@ $completion = new completion_info($course);
     ];
 
     echo $renderer->render_from_template('mod_crossduel/singleplayer_answer_panel', $singleplayercontext);
-
-    $multiplayeroptions = [];
-    $selecteddone = false;
-
-    foreach ($multiplayerclueselectoptions as $option) {
-        $selected = false;
-
-        if (empty($option['solved']) && !$selecteddone) {
-            $selected = true;
-            $selecteddone = true;
-        }
-
-        $multiplayeroptions[] = [
-        'wordid' => (int)$option['wordid'],
-        'label' => $option['solved'] ? '✓ ' . $option['label'] : $option['label'],
-        'selected' => $selected,
-        'disabled' => !empty($option['solved']),
-        ];
-    }
 
     $hasactivemultiplayerpanel = $currentmultiplayergame && $currentmultiplayergame->status === 'active' && !$allwordssolved;
     $hascompletedmultiplayerpanel = $currentmultiplayergame && $currentmultiplayergame->status === 'completed';
@@ -816,10 +752,10 @@ $completion = new completion_info($course);
     'hascompletedpanel' => $hascompletedmultiplayerpanel,
     'rolelabel' => $multiplayerrolelabel,
     'turnmessage' => $ismyturn ? get_string('mp_turn_yes', 'crossduel') : get_string('mp_turn_no', 'crossduel'),
-    'multiplayerallsolved' => $multiplayerallsolved,
-    'hasnooptions' => !$multiplayerallsolved && empty($multiplayeroptions),
-    'isnotmyturn' => !$multiplayerallsolved && !empty($multiplayeroptions) && !$ismyturn,
-    'showform' => !$multiplayerallsolved && !empty($multiplayeroptions) && $ismyturn,
+    'multiplayerallsolved' => $allwordssolved,
+    'hasnooptions' => !$allwordssolved && empty($multiplayeroptions),
+    'isnotmyturn' => !$allwordssolved && !empty($multiplayeroptions) && !$ismyturn,
+    'showform' => !$allwordssolved && !empty($multiplayeroptions) && $ismyturn,
     'sesskey' => sesskey(),
     'actionurl' => $PAGE->url->out(false),
     'clueselectoptions' => $multiplayeroptions,
