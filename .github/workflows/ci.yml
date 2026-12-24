@@ -309,7 +309,7 @@ jobs:
               print('### CrossDuel PHPUnit',file=f)
               print(len(cases),'cases reported.',len(expected - missing),'of',len(expected),'distinct method names executed.',file=f)
               print('Missing or skipped', sorted(missing), file=f)
-          if len(cases)<60 or missing or any(c.find('skipped') is not None for c in cases):
+          if len(cases)<62 or missing or any(c.find('skipped') is not None for c in cases):
               raise SystemExit('Check missing or skipped tests: ' + str(sorted(missing)))
           PYTHON
 

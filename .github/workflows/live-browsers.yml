@@ -3,16 +3,13 @@ on:
   push:
     branches: ['qa-*']
     paths:
-      - '.github/workflows/compatibility.yml'
-      - 'version.php'
       - '.github/workflows/live-browsers.yml'
+      - 'CHANGES.md'
+      - '**/*.php'
       - 'amd/**'
       - 'templates/**'
       - 'styles.css'
-      - 'view.php'
-      - 'preview.php'
-      - 'lang/en/crossduel.php'
-      - 'classes/external/**'
+      - 'db/**'
   workflow_dispatch:
 
 permissions:
@@ -185,6 +182,21 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8090/login/index.php -o /dev/null
+          cat > rehearsal-check.php <<'PHP'
+          <?php
+          define('CLI_SCRIPT', true);
+          require __DIR__.'/moodle/public/config.php';
+          $cm = get_coursemodule_from_id('crossduel',(int)file_get_contents('second.txt'),0,false,MUST_EXIST);
+          foreach (['crossduel_attempt','crossduel_presence','crossduel_game'] as $table) {
+              if ($DB->record_exists($table,['crossduelid'=>$cm->instance])) {
+                  throw new RuntimeException("Teacher test created a record in $table");
+              }
+          }
+          $item = $DB->get_field('grade_items','id',['itemmodule'=>'crossduel','iteminstance'=>$cm->instance,'itemnumber'=>0],MUST_EXIST);
+          if ($DB->record_exists_select('grade_grades','itemid = ? AND (rawgrade IS NOT NULL OR finalgrade IS NOT NULL)',[$item])) {
+              throw new RuntimeException('Teacher test created a grade');
+          }
+          PHP
           cat > live.cjs <<'JS'
           const {chromium, firefox} = require('playwright');
           const fs = require('node:fs');
@@ -440,6 +452,19 @@ jobs:
                   const id = fs.readFileSync('second.txt','utf8').trim();
                   const second = base + '/mod/crossduel/view.php?id=' + id;
                   await teacher.goto(base + '/mod/crossduel/preview.php?id=' + id);
+                  await teacher.locator('input[name="testlayout"]').click();
+                  const trial = teacher.locator('#crossduel-test');
+                  await trial.waitFor({state:'visible'});
+                  const bird = trial.getByLabel(/Bird of prey with a hooked beak/);
+                  await bird.fill('owl');
+                  await trial.locator('button').click();
+                  await trial.getByText(/That answer is not correct yet/).waitFor();
+                  await bird.fill('eagle');
+                  await trial.locator('button').click();
+                  await trial.getByText('Correct',{exact:true}).waitFor();
+                  require('node:child_process').execFileSync('php',['rehearsal-check.php']);
+                  log('PASS teacher test accepted correction without attempts, games, presence or grades');
+                  await trial.getByText('Return to layout preview',{exact:true}).click();
                   await teacher.locator('input[name="approvelayout"]').click();
                   const refresh = '.crossduel-refresh-players';
                   await teacher.locator(refresh).waitFor({state:'visible'});

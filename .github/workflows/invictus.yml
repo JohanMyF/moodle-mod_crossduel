@@ -3,16 +3,13 @@ on:
   push:
     branches: ['qa-*']
     paths:
-      - '.github/workflows/compatibility.yml'
-      - 'version.php'
       - '.github/workflows/invictus.yml'
+      - 'CHANGES.md'
+      - '**/*.php'
       - 'amd/**'
       - 'templates/**'
       - 'styles.css'
-      - 'view.php'
-      - 'preview.php'
-      - 'lang/en/crossduel.php'
-      - 'classes/external/**'
+      - 'db/**'
   workflow_dispatch:
 
 permissions:

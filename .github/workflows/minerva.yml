@@ -3,11 +3,15 @@ on:
   push:
     branches: ['qa-*']
     paths:
-      - '.github/workflows/compatibility.yml'
       - '.github/workflows/minerva.yml'
-      - '**/*.php'
-      - 'CHANGELOG.md'
-      - 'db/install.xml'
+      - 'CHANGES.md'
+      - 'db/**'
+      - 'backup/**'
+      - 'lib.php'
+      - 'locallib.php'
+      - 'mod_form.php'
+      - 'classes/**'
+      - 'ajax/**'
   workflow_dispatch:
 
 permissions:
