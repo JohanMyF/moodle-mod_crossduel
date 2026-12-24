@@ -43,6 +43,28 @@ class answer_manager {
     }
 
     /**
+     * Show lengths without exposing letters. Spaces separate words and hyphens separate parts.
+     *
+     * @param string $word Original teacher spelling.
+     * @return string Crossword enumeration.
+     */
+    public static function enumeration(string $word): string {
+        $parts = preg_split('/([\s\p{Pd}]+)/u', trim($word), -1, PREG_SPLIT_DELIM_CAPTURE);
+        $result = '';
+        $separator = '';
+        foreach ($parts as $part) {
+            $length = core_text::strlen(self::normalize_answer($part));
+            if ($length > 0) {
+                $result .= $separator . $length;
+                $separator = '';
+            } else if ($result !== '') {
+                $separator = preg_match('/\p{Pd}/u', $part) ? '-' : ', ';
+            }
+        }
+        return $result;
+    }
+
+    /**
      * Locate a word in the approved layout by identifier.
      *
      * @param array $layoutrows

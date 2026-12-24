@@ -1,3 +1,11 @@
+# Cross Duel 0.4.0 alpha 1
+
+Build 2026122401 for QA. No database schema or scoring changes.
+
+- Teachers can test an approved board separately from learner attempts and the lobby.
+- Clues show the lengths of word parts. Spaces and hyphens take no cells.
+- Update CHANGES.md on the final candidate commit to run all seven QA workflows.
+
 # Cross Duel 0.3.1 RC5
 
 Build 2026122400 for Sandbox testing. No database schema change.

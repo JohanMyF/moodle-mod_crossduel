@@ -58,7 +58,9 @@ $approvalsuccess = false;
  * Handle teacher approval
  * -------------------------------------------------------------
  */
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('approvelayout', '', PARAM_TEXT) !== '') {
+$testlayout = optional_param('testlayout', '', PARAM_TEXT) !== '';
+$approve = optional_param('approvelayout', '', PARAM_TEXT) !== '';
+if (data_submitted() && ($testlayout || $approve)) {
     require_sesskey();
 
     if ($locked) {
@@ -85,6 +87,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('approvelayout', '',
  * Simple preview styles
  * -------------------------------------------------------------
  */
+
+if ($approvalsuccess && $testlayout) {
+    $testurl = new moodle_url('/mod/crossduel/rehearsal.php', ['id' => $cm->id]);
+    redirect($testurl, $approvalmessage, null, \core\output\notification::NOTIFY_SUCCESS);
+}
 
 if ($approvalsuccess && has_capability('mod/crossduel:play', $context)) {
     $lobbyurl = new moodle_url('/mod/crossduel/view.php', ['id' => $cm->id, 'showplayers' => 1]);
@@ -288,6 +295,11 @@ echo html_writer::start_div('crossduel-action-row');
 echo html_writer::link($editurl, get_string('editsettings', 'crossduel'), ['class' => 'btn btn-secondary']);
 echo html_writer::link($viewurl, get_string('backtoactivity', 'crossduel'), ['class' => 'btn btn-secondary']);
 
+if ($crossduel->layoutapproved) {
+    $retryurl = new moodle_url('/mod/crossduel/rehearsal.php', ['id' => $cm->id]);
+    echo html_writer::link($retryurl, get_string('testapproved', 'crossduel'), ['class' => 'btn btn-secondary']);
+}
+
 if (!$locked && !empty($layoutresult['placed'])) {
     echo html_writer::start_tag('form', [
         'method' => 'post',
@@ -303,11 +315,18 @@ if (!$locked && !empty($layoutresult['placed'])) {
 
     echo html_writer::empty_tag('input', [
         'type' => 'submit',
+        'name' => 'testlayout',
+        'value' => get_string('approvetest', 'crossduel'),
+        'class' => 'btn btn-primary',
+    ]);
+
+    echo html_writer::empty_tag('input', [
+        'type' => 'submit',
         'name' => 'approvelayout',
         'value' => has_capability('mod/crossduel:play', $context)
             ? get_string('approveandplay', 'crossduel')
             : get_string('approve_layout', 'crossduel'),
-        'class' => 'btn btn-primary',
+        'class' => 'btn btn-secondary',
     ]);
 
     echo html_writer::end_tag('form');

@@ -777,7 +777,7 @@ $completion = new completion_info($course);
         'clue' => s($clue['clue']),
         'tickhtml' => $issolved ? html_writer::tag('span', '✓', ['class' => 'crossduel-tick']) : '',
         'meta' => get_string('answerlengthstatus', 'crossduel', [
-            'length' => (int)$clue['length'],
+            'length' => answer_manager::enumeration($clue['word']),
             'status' => $status,
         ]),
         ];
@@ -793,7 +793,7 @@ $completion = new completion_info($course);
         'clue' => s($clue['clue']),
         'tickhtml' => $issolved ? html_writer::tag('span', '✓', ['class' => 'crossduel-tick']) : '',
         'meta' => get_string('answerlengthstatus', 'crossduel', [
-            'length' => (int)$clue['length'],
+            'length' => answer_manager::enumeration($clue['word']),
             'status' => $status,
         ]),
         ];
@@ -806,6 +806,9 @@ $completion = new completion_info($course);
     'down' => $downclues,
     ];
 
+    if (preg_match('/[\s\p{Pd}]/u', implode('', array_column($layoutrows, 'rawword')))) {
+        echo html_writer::tag('p', get_string('wordformat', 'crossduel'));
+    }
     echo $renderer->render_from_template('mod_crossduel/clues_panel', $cluescontext);
 
     $completioncardscontext = [
