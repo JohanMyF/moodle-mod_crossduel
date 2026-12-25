@@ -121,7 +121,7 @@ class multiplayer_manager {
                 $locks[] = $lock;
             }
 
-            if (self::user_is_busy($activityid, $fromuserid) || self::user_is_busy($activityid, $touserid)) {
+            if (!invitation_policy::free_pair($crossduel, $fromuserid, $touserid)) {
                 return false;
             }
             self::insert_invitation($crossduel, $fromuserid, $touserid);

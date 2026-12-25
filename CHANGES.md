@@ -1,3 +1,9 @@
+# Cross Duel 0.4.0 alpha 3
+
+Build 2026122502. Existing activities keep activity-only invitations. Teachers can
+opt into wider invitations with Moodle notifications and a 15-minute invitation window.
+Separate groups and activity restrictions apply to all modes.
+
 # Cross Duel 0.4.0 alpha 2b
 
 QA build 2026122501. Multiple attempts are optional. Highest or average grading uses

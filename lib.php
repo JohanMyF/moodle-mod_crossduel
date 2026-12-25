@@ -151,6 +151,7 @@ function crossduel_add_instance($data, $mform) {
         return false;
     }
 
+    \mod_crossduel\local\invitation_policy::validate($data);
     \mod_crossduel\local\scoring::settings($data);
     $data->intelligenthints = 1;
     $data->timecreated = time();
@@ -185,6 +186,7 @@ function crossduel_update_instance($data, $mform) {
         return false;
     }
 
+    \mod_crossduel\local\invitation_policy::validate($data);
     \mod_crossduel\local\scoring::settings($data);
     $data->id = $data->instance;
 

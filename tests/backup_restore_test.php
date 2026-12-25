@@ -64,6 +64,7 @@ final class backup_restore_test extends \advanced_testcase {
             'course' => $course->id,
             'name' => 'Time Capsule',
             'wordlist' => "CAT|Pet\n\nCAR|Vehicle",
+            'invitescope' => 2,
             'allowreplay' => $replay,
             'useaverage' => $replay,
             'wordpenalty' => $penalty,
@@ -110,6 +111,7 @@ final class backup_restore_test extends \advanced_testcase {
             ]
         );
         $copy = $DB->get_record('crossduel', ['course' => $result['id']], '*', MUST_EXIST);
+        $this->assertEquals(2, $copy->invitescope);
         $this->assertNotEquals($source->id, $copy->id);
         $this->assertEquals(1, $DB->count_records('crossduel_move', ['gameid' => $game->id]));
         $this->assertEquals(40 * (1 - $penalty + $replay), crossduel_get_user_grade_record($source, $solo)->rawgrade);

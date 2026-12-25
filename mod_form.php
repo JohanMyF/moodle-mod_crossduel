@@ -114,6 +114,13 @@ class mod_crossduel_mod_form extends moodleform_mod {
             get_string('passpercentagehelptext', 'crossduel')
         );
 
+        $mform->addElement('select', 'invitescope', get_string('invitescope', 'crossduel'), [
+            0 => get_string('scopeactivity', 'crossduel'),
+            1 => get_string('scopesection', 'crossduel'),
+            2 => get_string('scopecourse', 'crossduel'),
+        ]);
+        $mform->setDefault('invitescope', 0);
+        $mform->addElement('static', 'scopehelp', '', get_string('scopehelp', 'crossduel'));
         $this->add_replay_fields();
         $this->add_scoring_fields();
 

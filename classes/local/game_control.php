@@ -72,11 +72,20 @@ final class game_control {
      * @param context_module $context Activity context.
      * @param int $a First player.
      * @param int $b Second player.
+     * @param int $scope Invitation scope.
      * @return bool
      */
-    public static function eligible(context_module $context, int $a, int $b): bool {
+    public static function eligible(context_module $context, int $a, int $b, int $scope = 0): bool {
+        global $DB;
+        $sql = 'id IN (?, ?) AND suspended = 0 AND deleted = 0';
+        if ((int)$DB->count_records_select('user', $sql, [$a, $b]) !== 2) {
+            return false;
+        }
         foreach ([$a => $b, $b => $a] as $user => $other) {
             if (!is_enrolled($context, $user, 'mod/crossduel:play', true)) {
+                return false;
+            }
+            if (!invitation_policy::visible($context, $user, $scope)) {
                 return false;
             }
             $peers = self::peers($context, $user);

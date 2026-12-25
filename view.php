@@ -30,6 +30,7 @@ use mod_crossduel\local\replay_manager;
 use mod_crossduel\local\attempt_manager;
 use mod_crossduel\local\game_control;
 use mod_crossduel\local\multiplayer_manager;
+use mod_crossduel\local\invitation_policy;
 use mod_crossduel\local\presence_manager;
 use mod_crossduel\local\puzzle_manager;
 
@@ -77,6 +78,7 @@ $completion = new completion_info($course);
     * Multiplayer actions and state
     * -------------------------------------------------------------
     */
+    $scope = invitation_policy::scope($crossduel, $context, (int)$USER->id);
     $multiplayermessage = '';
     $multiplayerok = false;
     $currentmultiplayergame = multiplayer_manager::get_user_current_game((int)$crossduel->id, (int)$USER->id);
@@ -106,6 +108,9 @@ $completion = new completion_info($course);
         if (optional_param('inviteplayer', '', PARAM_TEXT) !== '') {
             require_sesskey();
 
+            if (!empty($crossduel->invitescope) && invitation_policy::limited($crossduel->id, $USER->id)) {
+                redirect($crossduelviewurl, get_string('scopelimit', 'crossduel'));
+            }
             $inviteuserid = required_param('inviteuserid', PARAM_INT);
 
             if ($currentmultiplayergame) {
@@ -128,7 +133,7 @@ $completion = new completion_info($course);
 
                 if (
                     !in_array($inviteuserid, $availableids, true) ||
-                    !game_control::eligible($context, (int)$USER->id, $inviteuserid)
+                    !game_control::eligible($context, (int)$USER->id, $inviteuserid, $scope)
                 ) {
                     redirect(
                         $crossduelviewurl,
@@ -145,6 +150,11 @@ $completion = new completion_info($course);
                             null,
                             \core\output\notification::NOTIFY_WARNING,
                         );
+                    }
+                    if ($scope) {
+                        $notified = invitation_policy::notify($cm, $inviteuserid);
+                        $notice = get_string($notified ? 'scopesent' : 'scopenoticefailed', 'crossduel');
+                        redirect($crossduelviewurl, $notice);
                     }
                     redirect(
                         $crossduelviewurl,
@@ -200,7 +210,8 @@ $completion = new completion_info($course);
                     if ((int)$fresh->playerb !== (int)$USER->id) {
                         return false;
                     }
-                    if (!game_control::eligible($context, (int)$fresh->playera, (int)$fresh->playerb)) {
+                    $range = (int)($crossduel->invitescope ?? 0);
+                    if (!game_control::eligible($context, (int)$fresh->playera, (int)$fresh->playerb, $range)) {
                         return false;
                     }
                     foreach ([$fresh->playera, $fresh->playerb] as $player) {
@@ -657,14 +668,20 @@ $completion = new completion_info($course);
             $statuscontext['hasinvitedsent'] = true;
             $statuscontext['invitationtext'] = get_string('invitation_sent', 'crossduel', $opponentname);
             $statuscontext['waitingtext'] = get_string('waiting_response', 'crossduel');
-            $statuscontext['singleplayertext'] = get_string('singleplayer_available', 'crossduel');
+            $statuscontext['singleplayertext'] = get_string(
+                empty($crossduel->allowreplay) ? 'singleplayer_available' : 'scopepending',
+                'crossduel'
+            );
         } else if ($currentmultiplayergame->status === 'invited' && (int)$currentmultiplayergame->playerb === (int)$USER->id) {
             $statuscontext['hasinvitedreceived'] = true;
             $statuscontext['openplayers'] = true;
             $statuscontext['gameid'] = (int)$currentmultiplayergame->id;
             $statuscontext['invitedtext'] = get_string('invited_you', 'crossduel', $opponentname);
             $statuscontext['acceptnotice'] = get_string('accept_notice', 'crossduel');
-            $statuscontext['singleplayeruntilaccept'] = get_string('singleplayer_available_until_accept', 'crossduel');
+            $statuscontext['singleplayeruntilaccept'] = get_string(
+                empty($crossduel->allowreplay) ? 'singleplayer_available_until_accept' : 'scopepending',
+                'crossduel'
+            );
         } else if ($currentmultiplayergame->status === 'active') {
             $turnuser = core_user::get_user((int)$currentmultiplayergame->currentturn, $namefields, IGNORE_MISSING);
             $turnname = $turnuser ? fullname($turnuser) : get_string('unknownlearner', 'crossduel');
@@ -688,7 +705,10 @@ $completion = new completion_info($course);
     } else {
         $statuscontext['hasincominginvites'] = !empty($incominginvites);
         $statuscontext['incominginvites'] = [];
-        $statuscontext['availabletext'] = get_string('available_learners', 'crossduel');
+        $statuscontext['availabletext'] = get_string($scope ? 'scopewide' : 'available_learners', 'crossduel');
+        if ($scope === 1) {
+            $statuscontext['availabletext'] .= ' ' . get_string('scopesectionlist', 'crossduel');
+        }
         $statuscontext['nolearnerstext'] = get_string('no_learners', 'crossduel');
         $statuscontext['haspartners'] = !empty($availablepartners);
         $statuscontext['nopartners'] = empty($availablepartners);

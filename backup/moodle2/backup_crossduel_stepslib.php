@@ -48,6 +48,7 @@ class backup_crossduel_activity_structure_step extends backup_activity_structure
             'grade',
             'allowreplay',
             'useaverage',
+            'invitescope',
             'layoutapproved',
             'timecreated',
             'timemodified',

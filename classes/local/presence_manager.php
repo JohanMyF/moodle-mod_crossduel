@@ -110,29 +110,32 @@ class presence_manager {
         }
         // Ask Moodle for the eligible enrolments once, including module-level permission overrides.
         [$enrolled, $params] = get_enrolled_sql($context, 'mod/crossduel:play', 0, true);
+        $scope = invitation_policy::scope($crossduel, $context, $currentuserid);
         $params['cdinstance'] = (int)$crossduel->id;
         $params['cdself'] = $currentuserid;
         $params['expirega'] = game_control::cutoff();
         $params['expiregb'] = game_control::cutoff();
+        $params['gamea'] = (int)$crossduel->id;
+        $params['gameb'] = (int)$crossduel->id;
         $params['cdcutoff'] = time() - 180;
+        $join = $scope ? 'LEFT JOIN' : 'JOIN';
         $sql = "SELECT u.id, u.firstname, u.lastname, u.firstnamephonetic, u.lastnamephonetic,
                        u.middlename, u.alternatename, p.lastseen
-                  FROM {crossduel_presence} p
-                  JOIN {user} u ON u.id = p.userid
+                  FROM {user} u
                   JOIN ($enrolled) eligible ON eligible.id = u.id
-                 WHERE p.crossduelid = :cdinstance
-                   AND p.userid <> :cdself
-                   AND p.lastseen >= :cdcutoff
+                 $join {crossduel_presence} p ON p.userid = u.id AND p.crossduelid = :cdinstance
+                       AND p.lastseen >= :cdcutoff
+                 WHERE u.id <> :cdself
                    AND u.deleted = 0 AND u.suspended = 0
                    AND NOT EXISTS (
                        SELECT 1 FROM {crossduel_game} ga
-                        WHERE ga.crossduelid = p.crossduelid AND ga.playera = p.userid AND ga.lefta = 0
+                        WHERE ga.crossduelid = :gamea AND ga.playera = u.id AND ga.lefta = 0
                           AND (ga.status IN ('active', 'completed')
                                OR (ga.status = 'invited' AND ga.timecreated > :expirega))
                    )
                    AND NOT EXISTS (
                        SELECT 1 FROM {crossduel_game} gb
-                        WHERE gb.crossduelid = p.crossduelid AND gb.playerb = p.userid AND gb.leftb = 0
+                        WHERE gb.crossduelid = :gameb AND gb.playerb = u.id AND gb.leftb = 0
                           AND (gb.status IN ('active', 'completed')
                                OR (gb.status = 'invited' AND gb.timecreated > :expiregb))
                    )";
@@ -145,22 +148,35 @@ class presence_manager {
         if ($peers !== null) {
             $candidates = array_intersect_key($candidates, $peers);
         }
+        $candidates = invitation_policy::filter($course, $context, $candidates, $scope);
+        return self::below_threshold($crossduel, $candidates);
+    }
+
+    /**
+     * Apply the solo cut-off even to learners who are away from the activity.
+     *
+     * @param stdClass $crossduel Activity.
+     * @param array $candidates Eligible learners.
+     * @return array
+     */
+    private static function below_threshold(stdClass $crossduel, array $candidates): array {
+        global $DB;
         $total = crossduel_count_approved_words((int)$crossduel->id);
         $threshold = (float)($crossduel->passpercentage ?? 60);
         $sql = "SELECT a.userid, COUNT(aw.id) AS solved
                   FROM {crossduel_attempt} a
                   JOIN {crossduel_attempt_word} aw ON aw.attemptid = a.id AND aw.issolved = 1
-                  JOIN {crossduel_presence} p ON p.crossduelid = a.crossduelid AND p.userid = a.userid
-                 WHERE a.crossduelid = :activity AND a.historyslot = 0 AND p.lastseen >= :cutoff
+                 WHERE a.crossduelid = :activity AND a.historyslot = 0
               GROUP BY a.userid";
-        $counts = $DB->get_records_sql_menu($sql, ['activity' => $crossduel->id, 'cutoff' => $params['cdcutoff']]);
+        $counts = $DB->get_records_sql_menu($sql, ['activity' => $crossduel->id]);
         $available = [];
         foreach ($candidates as $user) {
             $percentage = $total > 0 ? (($counts[$user->id] ?? 0) / $total) * 100.0 : 0.0;
             if ($percentage >= $threshold) {
                 continue;
             }
-            $user->crossduel_lastactive = self::get_presence_label((int)$user->lastseen);
+            $user->crossduel_lastactive = $user->lastseen ? self::get_presence_label((int)$user->lastseen)
+                : get_string('scopeoffline', 'crossduel');
             unset($user->lastseen);
             $available[] = $user;
         }

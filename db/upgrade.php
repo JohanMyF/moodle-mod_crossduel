@@ -34,42 +34,20 @@ function xmldb_crossduel_upgrade($oldversion) {
 
     $dbman = $DB->get_manager();
 
-    if ($oldversion < 2026033002) {
-        crossduel_upgrade_attempt_tables($dbman);
-
-        /*
-         * Savepoint
-         */
-        upgrade_mod_savepoint(true, 2026033002, 'crossduel');
-    }
-
-    if ($oldversion < 2026040101) {
-        /*
-         * ---------------------------------------------------------
-         * Table: crossduel_presence
-         * ---------------------------------------------------------
-         */
-        crossduel_upgrade_presence($dbman);
-
-        /*
-         * Savepoint
-         */
-        upgrade_mod_savepoint(true, 2026040101, 'crossduel');
-    }
-
-    if ($oldversion < 2026040106) {
-        /*
-         * ---------------------------------------------------------
-         * SAFETY STEP: ensure crossduel_presence exists even if a
-         * previous version bump skipped the original 2026040101 block.
-         * ---------------------------------------------------------
-         */
-        crossduel_upgrade_presence($dbman);
-
-        upgrade_mod_savepoint(true, 2026040106, 'crossduel');
-    }
-
     if ($oldversion < 2026121701) {
+        if ($oldversion < 2026033002) {
+            crossduel_upgrade_attempt_tables($dbman);
+            upgrade_mod_savepoint(true, 2026033002, 'crossduel');
+        }
+        if ($oldversion < 2026040101) {
+            crossduel_upgrade_presence($dbman);
+            upgrade_mod_savepoint(true, 2026040101, 'crossduel');
+        }
+        if ($oldversion < 2026040106) {
+            // Ensure presence exists for installations that skipped the original step.
+            crossduel_upgrade_presence($dbman);
+            upgrade_mod_savepoint(true, 2026040106, 'crossduel');
+        }
         crossduel_upgrade_hints($dbman);
         upgrade_mod_savepoint(true, 2026121701, 'crossduel');
     }
@@ -90,6 +68,11 @@ function xmldb_crossduel_upgrade($oldversion) {
     if ($oldversion < 2026122501) {
         crossduel_upgrade_replay($dbman);
         upgrade_mod_savepoint(true, 2026122501, 'crossduel');
+    }
+
+    if ($oldversion < 2026122502) {
+        crossduel_upgrade_invites($dbman);
+        upgrade_mod_savepoint(true, 2026122502, 'crossduel');
     }
 
     return true;
@@ -238,5 +221,18 @@ function crossduel_upgrade_replay(database_manager $dbman): void {
     $old = new xmldb_index('crossduel_user_idx', XMLDB_INDEX_UNIQUE, ['crossduelid', 'userid']);
     if ($dbman->index_exists($table, $old)) {
         $dbman->drop_index($table, $old);
+    }
+}
+
+/**
+ * Preserve the existing activity-only invitation rule.
+ *
+ * @param database_manager $dbman Schema manager.
+ */
+function crossduel_upgrade_invites(database_manager $dbman): void {
+    $table = new xmldb_table('crossduel');
+    $field = new xmldb_field('invitescope', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'useaverage');
+    if (!$dbman->field_exists($table, $field)) {
+        $dbman->add_field($table, $field);
     }
 }
