@@ -50,6 +50,11 @@ class scoring {
      * @param stdClass $data Submitted settings.
      */
     public static function settings(stdClass $data): void {
+        foreach (['allowreplay', 'useaverage'] as $field) {
+            if (isset($data->$field) && !in_array((string)$data->$field, ['0', '1'], true)) {
+                throw new \moodle_exception('invalidparameter');
+            }
+        }
         if (isset($data->wordpenalty)) {
             if (!self::valid((string)$data->wordpenalty)) {
                 throw new \moodle_exception('penaltyinvalid', 'crossduel');

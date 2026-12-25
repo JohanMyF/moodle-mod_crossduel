@@ -25,6 +25,8 @@
 
 use mod_crossduel\local\answer_feedback;
 use mod_crossduel\local\answer_manager;
+use mod_crossduel\local\replay_grades;
+use mod_crossduel\local\replay_manager;
 use mod_crossduel\local\attempt_manager;
 use mod_crossduel\local\game_control;
 use mod_crossduel\local\multiplayer_manager;
@@ -80,6 +82,17 @@ $completion = new completion_info($course);
     $currentmultiplayergame = multiplayer_manager::get_user_current_game((int)$crossduel->id, (int)$USER->id);
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (optional_param('replayattempt', 0, PARAM_INT)) {
+            require_sesskey();
+            $started = replay_manager::restart(
+                $crossduel,
+                (int)$USER->id,
+                required_param('replayattempt', PARAM_INT),
+                required_param('replaygame', PARAM_INT)
+            );
+            $destination = new moodle_url('/mod/crossduel/view.php', ['id' => $cm->id, 'showplayers' => 1]);
+            redirect($destination, get_string($started ? 'replaystarted' : 'replaydenied', 'crossduel'));
+        }
         if (optional_param('releasegame', 0, PARAM_BOOL)) {
             require_sesskey();
             $gameid = required_param('gameid', PARAM_INT);
@@ -461,15 +474,30 @@ $completion = new completion_info($course);
                     }
                     $correct = answer_manager::is_correct($submittedanswer, $targetrow);
 
-                    attempt_manager::store_attempt_word(
-                        (int)$attempt->id,
-                        (int)$targetrow->wordid,
-                        $submittedanswer,
-                        $correct
-                    );
-
-                    if ($correct) {
-                        crossduel_update_user_grade($crossduel, (int)$USER->id);
+                    if (!empty($crossduel->allowreplay)) {
+                        $same = optional_param('attemptref', 0, PARAM_INT) === (int)$attempt->id;
+                        if (
+                            !$same || !replay_manager::submit(
+                                $crossduel,
+                                $attempt,
+                                $layoutrows,
+                                $submittedwordid,
+                                $submittedanswer,
+                                $correct
+                            )
+                        ) {
+                            redirect($crossduelviewurl, get_string('staleanswer', 'crossduel'));
+                        }
+                    } else {
+                        attempt_manager::store_attempt_word(
+                            (int)$attempt->id,
+                            (int)$targetrow->wordid,
+                            $submittedanswer,
+                            $correct
+                        );
+                        if ($correct) {
+                            crossduel_update_user_grade($crossduel, (int)$USER->id);
+                        }
                     }
                     $wrong = $DB->get_field('crossduel_attempt_word', 'wrongcount', [
                         'attemptid' => $attempt->id,
@@ -490,7 +518,9 @@ $completion = new completion_info($course);
                 $solvedwordids = multiplayer_manager::get_solved_word_ids($currentmultiplayergame);
             } else {
                 $solvedwordids = attempt_manager::get_solved_word_ids((int)$attempt->id);
-                attempt_manager::update_attempt_completion($attempt, $layoutrows, $solvedwordids);
+                if (empty($crossduel->allowreplay)) {
+                    attempt_manager::update_attempt_completion($attempt, $layoutrows, $solvedwordids);
+                }
             }
 
             $grid = puzzle_manager::build_grid($layoutrows);
@@ -700,6 +730,8 @@ $completion = new completion_info($course);
 
     if (!empty($layoutrows)) {
         $rules = answer_feedback::rules($crossduel, count($layoutrows));
+        $rule = empty($crossduel->useaverage) ? 'replayhighrule' : 'replayavgrule';
+        $rules .= ' ' . get_string(empty($crossduel->allowreplay) ? 'replaysingle' : $rule, 'crossduel');
         echo html_writer::div(s($rules), 'alert alert-info');
         if (($currentmultiplayergame->status ?? '') === 'active' && (float)$crossduel->wordpenalty > 0) {
             $estimate = clone $currentmultiplayergame;
@@ -709,9 +741,31 @@ $completion = new completion_info($course);
             echo html_writer::div($notice, 'alert alert-info', ['role' => 'status']);
         }
         if ($allwordssolved && $crossduel->grade > 0) {
-            $award = crossduel_get_user_grade_record($crossduel, (int)$USER->id);
-            $marks = ['earned' => format_float($award->rawgrade, 2), 'maximum' => format_float($crossduel->grade, 2)];
+            if (empty($crossduel->allowreplay)) {
+                $earned = crossduel_get_user_grade_record($crossduel, (int)$USER->id)->rawgrade;
+            } else if (($currentmultiplayergame->status ?? '') === 'completed') {
+                $field = (int)$currentmultiplayergame->playera === (int)$USER->id ? 'playerascore' : 'playerbscore';
+                $earned = $currentmultiplayergame->$field;
+            } else {
+                $earned = $attempt->solomark;
+            }
+            $marks = ['earned' => format_float($earned, 2), 'maximum' => format_float($crossduel->grade, 2)];
             echo html_writer::div(get_string('boardaward', 'crossduel', $marks), 'alert alert-success');
+        }
+    }
+    if (!empty($crossduel->allowreplay) && $attempt) {
+        $summary = replay_grades::summary($crossduel, (int)$USER->id);
+        if ($summary !== '') {
+            echo html_writer::div(s($summary), 'alert alert-info', ['role' => 'status']);
+        }
+        if ($allwordssolved && ($currentmultiplayergame ?? $attempt)->status === 'completed') {
+            $again = new moodle_url('/mod/crossduel/view.php', [
+                'id' => $cm->id,
+                'replayattempt' => $attempt->id,
+                'replaygame' => $currentmultiplayergame->id ?? 0,
+            ]);
+            echo html_writer::div(get_string('replayhint', 'crossduel'));
+            echo $OUTPUT->single_button($again, get_string('replayagain', 'crossduel'), 'post');
         }
     }
     echo html_writer::start_div('crossduel-layout');
@@ -737,9 +791,11 @@ $completion = new completion_info($course);
     echo $renderer->render_from_template('mod_crossduel/puzzle_board', $boardcontext);
 
     $hassingleplayerpanel = !$allwordssolved
+        && (empty($crossduel->allowreplay) || !$currentmultiplayergame)
         && !($currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed']));
     $formtoken = answer_feedback::issue($crossduel);
     $singleplayercontext = [
+    'attemptref' => $attempt->id ?? 0,
     'hassingleplayerpanel' => $hassingleplayerpanel,
     'solvedcount' => count($solvedwordids),
     'totalcount' => count($layoutrows),

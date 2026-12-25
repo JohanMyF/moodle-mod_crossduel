@@ -118,7 +118,7 @@ class answer_feedback {
      */
     public static function issue(stdClass $activity): string {
         global $SESSION;
-        if ((float)($activity->wordpenalty ?? 0) <= 0) {
+        if (empty($activity->allowreplay) && (float)($activity->wordpenalty ?? 0) <= 0) {
             return '';
         }
         $token = random_string(24);
@@ -134,7 +134,7 @@ class answer_feedback {
      */
     public static function consume(stdClass $activity): bool {
         global $SESSION;
-        if ((float)($activity->wordpenalty ?? 0) <= 0) {
+        if (empty($activity->allowreplay) && (float)($activity->wordpenalty ?? 0) <= 0) {
             return true;
         }
         $expected = $SESSION->crossduelforms[$activity->id] ?? null;

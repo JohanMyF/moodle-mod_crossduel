@@ -46,6 +46,8 @@ class backup_crossduel_activity_structure_step extends backup_activity_structure
             'wordpenalty',
             'sharedpenalty',
             'grade',
+            'allowreplay',
+            'useaverage',
             'layoutapproved',
             'timecreated',
             'timemodified',
@@ -105,7 +107,7 @@ class backup_crossduel_activity_structure_step extends backup_activity_structure
     private function add_player_history(backup_nested_element $crossduel): void {
         $attempts = new backup_nested_element('attempts');
         $attempt = new backup_nested_element('attempt', ['id'], [
-            'userid', 'status', 'timecreated', 'timemodified',
+            'userid', 'historyslot', 'solomark', 'status', 'timecreated', 'timemodified',
         ]);
         $answers = new backup_nested_element('answers');
         $answer = new backup_nested_element('answer', ['id'], [
@@ -115,7 +117,7 @@ class backup_crossduel_activity_structure_step extends backup_activity_structure
         $game = new backup_nested_element('game', ['id'], [
             'playera', 'playerb', 'horizontalplayer', 'verticalplayer', 'currentturn',
             'status', 'boardstatejson', 'revealedcellsjson', 'solvedwordsjson',
-            'playerascore', 'playerbscore', 'lastmove', 'lastplayer', 'lastmovetime',
+            'playerascore', 'playerbscore', 'lefta', 'leftb', 'lastmove', 'lastplayer', 'lastmovetime',
             'timecreated', 'timemodified',
         ]);
         $moves = new backup_nested_element('moves');

@@ -46,7 +46,7 @@ class multiplayer_manager {
             SELECT *
               FROM {crossduel_game}
              WHERE crossduelid = :crossduelid
-               AND (playera = :userid1 OR playerb = :userid2)
+               AND ((playera = :userid1 AND lefta = 0) OR (playerb = :userid2 AND leftb = 0))
                AND (status IN ('active', 'completed') OR (status = 'invited' AND timecreated > :cutoff))
           ORDER BY id DESC
         ";
@@ -436,6 +436,10 @@ class multiplayer_manager {
             $DB->update_record('crossduel_game', $game);
         }
 
+        if (!empty($crossduel->allowreplay)) {
+            replay_grades::publish_pair($crossduel, $game);
+            return;
+        }
         $maximum = (float)($crossduel->grade ?? 100);
         $penalised = (float)($crossduel->wordpenalty ?? 0) > 0;
         self::push_explicit_grade($crossduel, (int)$game->playera, $penalised ? (float)$game->playerascore : $maximum);

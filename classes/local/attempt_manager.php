@@ -42,6 +42,7 @@ class attempt_manager {
 
         $attempt = $DB->get_record('crossduel_attempt', [
             'crossduelid' => $crossduelid,
+            'historyslot' => 0,
             'userid' => $userid,
         ], '*', IGNORE_MISSING);
 
@@ -52,6 +53,8 @@ class attempt_manager {
         $attempt = new stdClass();
         $attempt->crossduelid = $crossduelid;
         $attempt->userid = $userid;
+        $attempt->historyslot = 0;
+        $attempt->solomark = 0;
         $attempt->status = 'inprogress';
         $attempt->timecreated = time();
         $attempt->timemodified = time();

@@ -126,13 +126,13 @@ class presence_manager {
                    AND u.deleted = 0 AND u.suspended = 0
                    AND NOT EXISTS (
                        SELECT 1 FROM {crossduel_game} ga
-                        WHERE ga.crossduelid = p.crossduelid AND ga.playera = p.userid
+                        WHERE ga.crossduelid = p.crossduelid AND ga.playera = p.userid AND ga.lefta = 0
                           AND (ga.status IN ('active', 'completed')
                                OR (ga.status = 'invited' AND ga.timecreated > :expirega))
                    )
                    AND NOT EXISTS (
                        SELECT 1 FROM {crossduel_game} gb
-                        WHERE gb.crossduelid = p.crossduelid AND gb.playerb = p.userid
+                        WHERE gb.crossduelid = p.crossduelid AND gb.playerb = p.userid AND gb.leftb = 0
                           AND (gb.status IN ('active', 'completed')
                                OR (gb.status = 'invited' AND gb.timecreated > :expiregb))
                    )";
@@ -151,7 +151,7 @@ class presence_manager {
                   FROM {crossduel_attempt} a
                   JOIN {crossduel_attempt_word} aw ON aw.attemptid = a.id AND aw.issolved = 1
                   JOIN {crossduel_presence} p ON p.crossduelid = a.crossduelid AND p.userid = a.userid
-                 WHERE a.crossduelid = :activity AND p.lastseen >= :cutoff
+                 WHERE a.crossduelid = :activity AND a.historyslot = 0 AND p.lastseen >= :cutoff
               GROUP BY a.userid";
         $counts = $DB->get_records_sql_menu($sql, ['activity' => $crossduel->id, 'cutoff' => $params['cdcutoff']]);
         $available = [];

@@ -114,12 +114,14 @@ class mod_crossduel_mod_form extends moodleform_mod {
             get_string('passpercentagehelptext', 'crossduel')
         );
 
+        $this->add_replay_fields();
         $this->add_scoring_fields();
 
         $this->standard_grading_coursemodule_elements();
         $this->standard_coursemodule_elements();
         if (!empty($this->current->instance) && crossduel_has_history((int)$this->current->instance)) {
-            foreach (['wordlist', 'wordpenalty', 'sharedpenalty', 'revealpercent', 'passpercentage', 'grade'] as $field) {
+            $locked = ['wordlist', 'wordpenalty', 'sharedpenalty', 'revealpercent', 'passpercentage', 'grade'];
+            foreach (array_merge($locked, ['allowreplay', 'useaverage']) as $field) {
                 if ($mform->elementExists($field)) {
                     $mform->freeze($field);
                 }
@@ -127,6 +129,22 @@ class mod_crossduel_mod_form extends moodleform_mod {
             $mform->addElement('static', 'lockednotice', '', get_string('ruleslocked', 'crossduel'));
         }
         $this->add_action_buttons();
+    }
+
+    /**
+     * Keep a single attempt by default and offer two methods for repeat play.
+     */
+    private function add_replay_fields(): void {
+        $mform = $this->_form;
+        $mform->addElement('advcheckbox', 'allowreplay', get_string('allowreplay', 'crossduel'));
+        $mform->setDefault('allowreplay', 0);
+        $mform->addElement('select', 'useaverage', get_string('replaymethod', 'crossduel'), [
+            0 => get_string('replayhighest', 'crossduel'),
+            1 => get_string('replayaverage', 'crossduel'),
+        ]);
+        $mform->setDefault('useaverage', 0);
+        $mform->hideIf('useaverage', 'allowreplay', 'notchecked');
+        $mform->addElement('static', 'replayhelp', '', get_string('replayhelp', 'crossduel'));
     }
 
     /**

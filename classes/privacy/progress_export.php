@@ -147,6 +147,8 @@ final class progress_export {
             }
 
             $attemptitem = [
+                'historyslot' => (int)$attempt->historyslot,
+                'solomark' => (float)$attempt->solomark,
                 'status' => $attempt->status,
                 'timecreated' => transform::datetime($attempt->timecreated),
                 'timemodified' => transform::datetime($attempt->timemodified),
@@ -190,6 +192,7 @@ final class progress_export {
 
             $gameitem = [
                 'gameid' => (int)$game->id,
+                'leftboard' => (int)$game->{'left' . substr($role, -1)},
                 'storedscore' => (float)$game->{$role . 'score'},
                 'yourrole' => $role,
                 'status' => $game->status,

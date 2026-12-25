@@ -267,6 +267,7 @@ function crossduel_count_user_solved_words(int $crossduelid, int $userid): int {
           JOIN {crossduel_attempt} a
             ON a.id = aw.attemptid
          WHERE a.crossduelid = :crossduelid
+           AND a.historyslot = 0
            AND a.userid = :userid
            AND aw.issolved = 1
     ";
@@ -316,6 +317,9 @@ function crossduel_get_user_grade_record(stdClass $crossduel, int $userid): ?std
 
     global $DB;
 
+    if (!empty($crossduel->allowreplay)) {
+        return \mod_crossduel\local\replay_grades::record($crossduel, $userid);
+    }
     if ((float)($crossduel->wordpenalty ?? 0) > 0) {
         $marks = \mod_crossduel\local\scoring::marks($crossduel, $userid);
         return crossduel_make_grade($userid, 100 * ($marks[$userid] ?? 0) / $maxgrade, $maxgrade);
@@ -452,6 +456,10 @@ function crossduel_update_grades($crossduel, $userid = 0) {
         return;
     }
 
+    if (!empty($crossduel->allowreplay)) {
+        \mod_crossduel\local\replay_grades::rebuild($crossduel);
+        return;
+    }
     if ((float)($crossduel->wordpenalty ?? 0) > 0) {
         $grades = [];
         foreach (\mod_crossduel\local\scoring::marks($crossduel) as $id => $mark) {
@@ -592,7 +600,7 @@ function crossduel_has_history(int $id): bool {
  * @return bool
  */
 function crossduel_rules_changed(stdClass $old, stdClass $data): bool {
-    foreach (['grade', 'wordpenalty', 'sharedpenalty', 'revealpercent', 'passpercentage'] as $field) {
+    foreach (['grade', 'allowreplay', 'useaverage', 'wordpenalty', 'sharedpenalty', 'revealpercent', 'passpercentage'] as $field) {
         if (isset($data->$field) && (float)$data->$field !== (float)$old->$field) {
             return true;
         }

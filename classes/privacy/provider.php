@@ -50,6 +50,8 @@ class provider implements
     public static function get_metadata(collection $collection): collection {
         $collection->add_database_table('crossduel_attempt', [
             'userid' => 'privacy:metadata:crossduel_attempt:userid',
+            'historyslot' => 'privacy:metadata:crossduel_attempt:historyslot',
+            'solomark' => 'privacy:metadata:crossduel_attempt:solomark',
             'status' => 'privacy:metadata:crossduel_attempt:status',
             'timecreated' => 'privacy:metadata:crossduel_attempt:timecreated',
             'timemodified' => 'privacy:metadata:crossduel_attempt:timemodified',
@@ -65,6 +67,8 @@ class provider implements
         ], 'privacy:metadata:crossduel_attempt_word');
 
         $collection->add_database_table('crossduel_game', [
+            'lefta' => 'privacy:metadata:crossduel_game:lefta',
+            'leftb' => 'privacy:metadata:crossduel_game:leftb',
             'playerascore' => 'privacy:metadata:crossduel_game:playerascore',
             'playera' => 'privacy:metadata:crossduel_game:playera',
             'playerbscore' => 'privacy:metadata:crossduel_game:playerbscore',
@@ -378,6 +382,7 @@ class provider implements
         foreach (['playera', 'playerb', 'horizontalplayer', 'verticalplayer', 'currentturn', 'lastplayer'] as $field) {
             if (isset($removed[(int)$game->$field])) {
                 if (in_array($field, ['playera', 'playerb'], true)) {
+                    $changes->{'left' . substr($field, -1)} = 0;
                     $changes->{$field . 'score'} = 0;
                 }
                 $changes->$field = 0;

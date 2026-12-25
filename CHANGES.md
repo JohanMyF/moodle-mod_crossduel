@@ -1,3 +1,9 @@
+# Cross Duel 0.4.0 alpha 2b
+
+QA build 2026122501. Multiple attempts are optional. Highest or average grading uses
+only completed solo and shared boards. Each partner can replay independently.
+Existing activities retain their original grading behaviour.
+
 # Cross Duel 0.4.0 alpha 2a
 
 Build 2026122402 for QA. Adds optional per-word penalties, individual or shared deductions,
