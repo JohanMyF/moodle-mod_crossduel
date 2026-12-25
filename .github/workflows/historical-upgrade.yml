@@ -293,6 +293,11 @@ jobs:
                           unset($record->$column);
                       }
                   }
+                  if (!$seed && $target >= 2026122502 && $table === 'crossduel') {
+                      checklab(isset($record->invitescope) && (string)$record->invitescope === '0',
+                          "$phase historical activity retains activity-only invitations");
+                      unset($record->invitescope);
+                  }
                   $snapshot[$table][] = (array)$record;
               }
           }

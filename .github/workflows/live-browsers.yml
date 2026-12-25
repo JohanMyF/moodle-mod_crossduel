@@ -166,6 +166,15 @@ jobs:
               throw new RuntimeException('The generator must place all 20 words.');
           }
           crossduel_preview_save_approved_layout($activity, $draft);
+          if ((int)get_config('mod_crossduel', 'version') >= 2026122502) {
+              $settings->name = 'Course invitation without prior presence';
+              $settings->invitescope = 2;
+              $third = add_moduleinfo(clone $settings, $course);
+              $wide = $DB->get_record('crossduel', ['id'=>$third->instance], '*', MUST_EXIST);
+              if ((int)$wide->invitescope !== 2) { throw new RuntimeException('Course scope was not saved'); }
+              crossduel_preview_save_approved_layout($wide, $draft);
+              file_put_contents('wide.txt', (string)$third->coursemodule);
+          }
           $rows = \mod_crossduel\local\puzzle_manager::get_approved_layout_rows($activity->id);
           $plan = [];
           foreach ($rows as $row) {
@@ -550,6 +559,26 @@ jobs:
                       }
                       log('PASS shared penalty reduced both possible scores to 79 of 80');
                   }
+                  if (fs.existsSync('wide.txt')) {
+                      const wide = base + '/mod/crossduel/view.php?id=' + fs.readFileSync('wide.txt','utf8').trim();
+                      await c.goto(wide + '&showplayers=1');
+                      const johnny = c.locator(partner).filter({hasText:'Johnny'});
+                      await johnny.waitFor({state:'visible'});
+                      assert.match(await johnny.innerText(), /No recent activity in this crossword/);
+                      await readyForPlay(c);
+                      await johnny.locator('input[name="inviteplayer"]').click();
+                      await c.locator('input[name="expectedstatus"][value="invited"]').waitFor({state:'attached'});
+                      await j.goto(wide);
+                      await j.locator('input[name="acceptinvite"]').first().waitFor({state:'visible'});
+                      assert.match(await j.locator('.crossduel-multiplayer-card [role="status"]').innerText(),/Charlie/i);
+                      await j.screenshot({path:'evidence/course-invitation.png',fullPage:true});
+                      await readyForPlay(j);
+                      await j.locator('input[name="acceptinvite"]').first().click();
+                      for (const player of [c,j]) {
+                          await player.locator('input[name="expectedstatus"][value="active"]').waitFor({state:'attached',timeout:25000});
+                      }
+                      log('PASS course invitation without prior activity presence, acceptance and automatic update');
+                  }
                   if(faults.length)throw Error('Browser errors: '+faults.join(' | '));
               } catch(e) {
                   log('FAIL '+e.message);
@@ -609,6 +638,20 @@ jobs:
           $teacherid = $DB->get_field('user','id',['username'=>'alex'],MUST_EXIST);
           if ($next->status !== 'active' || $next->playera != $players[1] || $next->playerb != $teacherid) {
               throw new RuntimeException('Second activity did not preserve the invited pair.');
+          }
+          if ((int)get_config('mod_crossduel', 'version') >= 2026122502) {
+              $wideid = (int)file_get_contents('wide.txt');
+              $widecm = get_coursemodule_from_id('crossduel', $wideid, 0, false, MUST_EXIST);
+              $widegame = $DB->get_record('crossduel_game', ['crossduelid'=>$widecm->instance], '*', MUST_EXIST);
+              if ($widegame->status !== 'active' || $widegame->playera != $players[0] || $widegame->playerb != $players[1]) {
+                  throw new RuntimeException('Wider invitation pairing failed');
+              }
+              $notice = $DB->get_record('notifications', ['component'=>'mod_crossduel','eventtype'=>'invitation',
+                  'useridto'=>$players[1]], '*', MUST_EXIST);
+              if (!str_contains($notice->contexturl, '/mod/crossduel/view.php?id='.$wideid) || str_contains($notice->contexturl,'sesskey')) {
+                  throw new RuntimeException('Check invitation destination');
+              }
+              file_put_contents('evidence/course-notice.txt', 'PASS one Moodle notification with the correct activity link');
           }
           echo json_encode($results,JSON_PRETTY_PRINT)."\n";
           if(array_values($results)!==['completed',20,20,80.0,80.0,20,20,10,10,true]){throw new RuntimeException('Check game, moves and grades');}
