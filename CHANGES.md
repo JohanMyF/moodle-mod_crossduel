@@ -1,3 +1,9 @@
+# Cross Duel 0.4.0 alpha 2a
+
+Build 2026122402 for QA. Adds optional per-word penalties, individual or shared deductions,
+answer feedback and grade recalculation. Existing activities keep zero penalties.
+Multiple attempts and partner changes are outside this build.
+
 # Cross Duel 0.4.0 alpha 1
 
 Build 2026122401 for QA. No database schema or scoring changes.

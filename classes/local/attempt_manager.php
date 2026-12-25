@@ -102,6 +102,10 @@ class attempt_manager {
         ], '*', IGNORE_MISSING);
 
         if ($record) {
+            if ($record->issolved) {
+                return;
+            }
+            $record->wrongcount += (int)!$correct;
             $record->useranswer = $useranswer;
             $record->timeanswered = time();
 
@@ -116,6 +120,7 @@ class attempt_manager {
         $record = new stdClass();
         $record->attemptid = $attemptid;
         $record->wordid = $wordid;
+        $record->wrongcount = (int)!$correct;
         $record->issolved = $correct ? 1 : 0;
         $record->useranswer = $useranswer;
         $record->timeanswered = time();

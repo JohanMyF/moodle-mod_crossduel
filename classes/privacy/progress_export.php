@@ -157,6 +157,7 @@ final class progress_export {
                 foreach ($attemptwordmap[$attempt->id] as $word) {
                     $attemptitem['words'][] = [
                         'wordid' => (int)$word->wordid,
+                        'wrongcount' => (int)$word->wrongcount,
                         'issolved' => (int)$word->issolved,
                         'useranswer' => $word->useranswer,
                         'timeanswered' => transform::datetime($word->timeanswered),
@@ -189,6 +190,7 @@ final class progress_export {
 
             $gameitem = [
                 'gameid' => (int)$game->id,
+                'storedscore' => (float)$game->{$role . 'score'},
                 'yourrole' => $role,
                 'status' => $game->status,
                 'timecreated' => transform::datetime($game->timecreated),

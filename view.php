@@ -23,6 +23,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use mod_crossduel\local\answer_feedback;
 use mod_crossduel\local\answer_manager;
 use mod_crossduel\local\attempt_manager;
 use mod_crossduel\local\game_control;
@@ -346,7 +347,7 @@ $completion = new completion_info($course);
             );
         }
 
-        if ($submittedanswer === '') {
+        if (answer_manager::normalize_answer($submittedanswer) === '') {
             redirect(
                 $crossduelviewurl,
                 get_string('error_emptyanswer', 'crossduel'),
@@ -357,6 +358,9 @@ $completion = new completion_info($course);
 
         $correct = answer_manager::is_correct($submittedanswer, $targetrow);
 
+        if (!answer_feedback::consume($crossduel)) {
+            redirect($crossduelviewurl, get_string('staleanswer', 'crossduel'));
+        }
         $move = static function (stdClass $fresh) use (
             $context,
             $USER,
@@ -388,21 +392,15 @@ $completion = new completion_info($course);
             redirect($crossduelviewurl, get_string('gamechanged', 'crossduel'), null, \core\output\notification::NOTIFY_WARNING);
         }
 
-        if ($correct) {
-            redirect(
-                $crossduelviewurl,
-                get_string('mp_correct', 'crossduel'),
-                null,
-                \core\output\notification::NOTIFY_SUCCESS,
-            );
-        } else {
-            redirect(
-                $crossduelviewurl,
-                get_string('mp_incorrect', 'crossduel'),
-                null,
-                \core\output\notification::NOTIFY_WARNING,
-            );
-        }
+        $message = answer_feedback::pair(
+            $crossduel,
+            (int)$currentmultiplayergame->id,
+            $submittedwordid,
+            count($submissionrows),
+            $correct ? 'right' : 'wrong'
+        );
+        $type = $correct ? \core\output\notification::NOTIFY_SUCCESS : \core\output\notification::NOTIFY_WARNING;
+        redirect($crossduelviewurl, $message, null, $type);
     }
 
     /*
@@ -449,7 +447,7 @@ $completion = new completion_info($course);
                         null,
                         \core\output\notification::NOTIFY_WARNING,
                     );
-                } else if ($submittedanswer === '') {
+                } else if (answer_manager::normalize_answer($submittedanswer) === '') {
                     redirect(
                         $crossduelviewurl,
                         get_string('error_emptyanswer', 'crossduel'),
@@ -457,6 +455,10 @@ $completion = new completion_info($course);
                         \core\output\notification::NOTIFY_WARNING,
                     );
                 } else {
+                    $solved = attempt_manager::get_solved_word_ids((int)$attempt->id);
+                    if (isset($solved[$submittedwordid]) || !answer_feedback::consume($crossduel)) {
+                        redirect($crossduelviewurl, get_string('staleanswer', 'crossduel'));
+                    }
                     $correct = answer_manager::is_correct($submittedanswer, $targetrow);
 
                     attempt_manager::store_attempt_word(
@@ -468,20 +470,19 @@ $completion = new completion_info($course);
 
                     if ($correct) {
                         crossduel_update_user_grade($crossduel, (int)$USER->id);
-                        redirect(
-                            $crossduelviewurl,
-                            get_string('correct_answer', 'crossduel'),
-                            null,
-                            \core\output\notification::NOTIFY_SUCCESS,
-                        );
-                    } else {
-                        redirect(
-                            $crossduelviewurl,
-                            get_string('incorrect_answer', 'crossduel'),
-                            null,
-                            \core\output\notification::NOTIFY_WARNING,
-                        );
                     }
+                    $wrong = $DB->get_field('crossduel_attempt_word', 'wrongcount', [
+                        'attemptid' => $attempt->id,
+                        'wordid' => $submittedwordid,
+                    ], MUST_EXIST);
+                    $message = answer_feedback::message(
+                        $crossduel,
+                        count($layoutrows),
+                        (int)$wrong,
+                        $correct ? 'right' : 'wrong'
+                    );
+                    $type = $correct ? \core\output\notification::NOTIFY_SUCCESS : \core\output\notification::NOTIFY_WARNING;
+                    redirect($crossduelviewurl, $message, null, $type);
                 }
             }
 
@@ -697,6 +698,22 @@ $completion = new completion_info($course);
 
     echo $renderer->render_from_template('mod_crossduel/multiplayer_status_panel', $statuscontext);
 
+    if (!empty($layoutrows)) {
+        $rules = answer_feedback::rules($crossduel, count($layoutrows));
+        echo html_writer::div(s($rules), 'alert alert-info');
+        if (($currentmultiplayergame->status ?? '') === 'active' && (float)$crossduel->wordpenalty > 0) {
+            $estimate = clone $currentmultiplayergame;
+            \mod_crossduel\local\scoring::finish($crossduel, $estimate, count($layoutrows));
+            $limit = (int)$estimate->playera === (int)$USER->id ? $estimate->playerascore : $estimate->playerbscore;
+            $notice = get_string('pairlimit', 'crossduel', format_float($limit, 2));
+            echo html_writer::div($notice, 'alert alert-info', ['role' => 'status']);
+        }
+        if ($allwordssolved && $crossduel->grade > 0) {
+            $award = crossduel_get_user_grade_record($crossduel, (int)$USER->id);
+            $marks = ['earned' => format_float($award->rawgrade, 2), 'maximum' => format_float($crossduel->grade, 2)];
+            echo html_writer::div(get_string('boardaward', 'crossduel', $marks), 'alert alert-success');
+        }
+    }
     echo html_writer::start_div('crossduel-layout');
     /*
     * -------------------------------------------------------------
@@ -721,6 +738,7 @@ $completion = new completion_info($course);
 
     $hassingleplayerpanel = !$allwordssolved
         && !($currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed']));
+    $formtoken = answer_feedback::issue($crossduel);
     $singleplayercontext = [
     'hassingleplayerpanel' => $hassingleplayerpanel,
     'solvedcount' => count($solvedwordids),
@@ -731,6 +749,7 @@ $completion = new completion_info($course);
     ]),
     'sesskey' => sesskey(),
     'actionurl' => $PAGE->url->out(false),
+    'formtoken' => $formtoken,
     'clueselectoptions' => $singleplayeroptions,
     ];
 
@@ -758,6 +777,7 @@ $completion = new completion_info($course);
     'showform' => !$allwordssolved && !empty($multiplayeroptions) && $ismyturn,
     'sesskey' => sesskey(),
     'actionurl' => $PAGE->url->out(false),
+    'formtoken' => $formtoken,
     'clueselectoptions' => $multiplayeroptions,
     ];
 

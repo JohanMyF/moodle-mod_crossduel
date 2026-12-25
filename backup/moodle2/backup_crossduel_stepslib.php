@@ -43,6 +43,8 @@ class backup_crossduel_activity_structure_step extends backup_activity_structure
             'revealpercent',
             'intelligenthints',
             'passpercentage',
+            'wordpenalty',
+            'sharedpenalty',
             'grade',
             'layoutapproved',
             'timecreated',
@@ -92,7 +94,7 @@ class backup_crossduel_activity_structure_step extends backup_activity_structure
             ]);
             $answers = new backup_nested_element('answers');
             $answer = new backup_nested_element('answer', ['id'], [
-                'wordid', 'issolved', 'useranswer', 'timeanswered',
+                'wordid', 'issolved', 'wrongcount', 'useranswer', 'timeanswered',
             ]);
             $games = new backup_nested_element('games');
             $game = new backup_nested_element('game', ['id'], [

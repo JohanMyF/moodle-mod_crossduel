@@ -49,9 +49,10 @@ final class backup_restore_test extends \advanced_testcase {
      *
      * @param bool $users Include learner records.
      * @param int $hints Hint policy to exercise.
+     * @param float $penalty Fraction deducted per wrong answer.
      * @return \stdClass Source and copy details.
      */
-    private function duplicate(bool $users, int $hints = 1): \stdClass {
+    private function duplicate(bool $users, int $hints = 1, float $penalty = 0): \stdClass {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/course/externallib.php');
         $this->resetAfterTest();
@@ -62,6 +63,8 @@ final class backup_restore_test extends \advanced_testcase {
             'course' => $course->id,
             'name' => 'Time Capsule',
             'wordlist' => "CAT|Pet\n\nCAR|Vehicle",
+            'wordpenalty' => $penalty,
+            'sharedpenalty' => 1,
             'grade' => 80,
             'passpercentage' => 75,
             'revealpercent' => 30,
@@ -79,6 +82,7 @@ final class backup_restore_test extends \advanced_testcase {
             $generator->enrol_user($id, $course->id, 'student');
         }
         $attempt = attempt_manager::get_or_create_attempt($source->id, $solo);
+        attempt_manager::store_attempt_word($attempt->id, $rows[0]->wordid, 'DOG', false);
         attempt_manager::store_attempt_word($attempt->id, $rows[0]->wordid, 'CAT', true);
         crossduel_update_user_grade($source, $solo);
         presence_manager::touch_presence($source->id, $solo);
@@ -101,11 +105,21 @@ final class backup_restore_test extends \advanced_testcase {
         $copy = $DB->get_record('crossduel', ['course' => $result['id']], '*', MUST_EXIST);
         $this->assertNotEquals($source->id, $copy->id);
         $this->assertEquals(1, $DB->count_records('crossduel_move', ['gameid' => $game->id]));
-        $this->assertEquals(40, crossduel_get_user_grade_record($source, $solo)->rawgrade);
+        $this->assertEquals(40 * (1 - $penalty), crossduel_get_user_grade_record($source, $solo)->rawgrade);
         $this->assertFalse($DB->record_exists('crossduel_presence', ['crossduelid' => $copy->id]));
         $slots = array_values(puzzle_manager::get_approved_layout_rows($copy->id));
         $this->assertCount(2, $slots);
         return (object)compact('source', 'copy', 'rows', 'slots', 'a', 'b', 'solo', 'game', 'attempt');
+    }
+
+    /**
+     * Check a nonzero penalty survives restoration with learner data.
+     */
+    public function test_restored_penalty(): void {
+        $data = $this->duplicate(true, 1, 0.25);
+        $this->assertEquals(0.25, $data->copy->wordpenalty);
+        $this->assertEquals(1, $data->copy->sharedpenalty);
+        $this->assertEquals(30, crossduel_get_user_grade_record($data->copy, $data->solo)->rawgrade);
     }
 
     /**
@@ -114,7 +128,8 @@ final class backup_restore_test extends \advanced_testcase {
     public function test_content_only(): void {
         global $DB;
         $data = $this->duplicate(false);
-        foreach (['wordlist', 'grade', 'passpercentage', 'revealpercent', 'intelligenthints', 'layoutapproved'] as $field) {
+        $fields = ['wordlist', 'grade', 'wordpenalty', 'sharedpenalty', 'passpercentage', 'revealpercent'];
+        foreach (array_merge($fields, ['intelligenthints', 'layoutapproved']) as $field) {
             $this->assertEquals($data->source->$field, $data->copy->$field, $field);
         }
         foreach ($data->slots as $i => $slot) {
@@ -150,6 +165,7 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertNotEquals($data->attempt->id, $attempt->id);
         $word = $DB->get_record('crossduel_attempt_word', ['attemptid' => $attempt->id], '*', MUST_EXIST);
         $this->assertEquals($data->slots[0]->wordid, $word->wordid);
+        $this->assertEquals(1, $word->wrongcount);
         $this->assertSame('CAT', $word->useranswer);
         $this->assertEquals(40, crossduel_get_user_grade_record($data->copy, $data->solo)->rawgrade);
     }

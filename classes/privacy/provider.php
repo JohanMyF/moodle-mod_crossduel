@@ -58,13 +58,16 @@ class provider implements
         $collection->add_database_table('crossduel_attempt_word', [
             'attemptid' => 'privacy:metadata:crossduel_attempt_word:attemptid',
             'wordid' => 'privacy:metadata:crossduel_attempt_word:wordid',
+            'wrongcount' => 'privacy:metadata:crossduel_attempt_word:wrongcount',
             'issolved' => 'privacy:metadata:crossduel_attempt_word:issolved',
             'useranswer' => 'privacy:metadata:crossduel_attempt_word:useranswer',
             'timeanswered' => 'privacy:metadata:crossduel_attempt_word:timeanswered',
         ], 'privacy:metadata:crossduel_attempt_word');
 
         $collection->add_database_table('crossduel_game', [
+            'playerascore' => 'privacy:metadata:crossduel_game:playerascore',
             'playera' => 'privacy:metadata:crossduel_game:playera',
+            'playerbscore' => 'privacy:metadata:crossduel_game:playerbscore',
             'playerb' => 'privacy:metadata:crossduel_game:playerb',
             'horizontalplayer' => 'privacy:metadata:crossduel_game:horizontalplayer',
             'verticalplayer' => 'privacy:metadata:crossduel_game:verticalplayer',
@@ -374,6 +377,9 @@ class provider implements
         $changes = (object)['id' => $game->id, 'timemodified' => time()];
         foreach (['playera', 'playerb', 'horizontalplayer', 'verticalplayer', 'currentturn', 'lastplayer'] as $field) {
             if (isset($removed[(int)$game->$field])) {
+                if (in_array($field, ['playera', 'playerb'], true)) {
+                    $changes->{$field . 'score'} = 0;
+                }
                 $changes->$field = 0;
             }
         }

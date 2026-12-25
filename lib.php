@@ -151,6 +151,7 @@ function crossduel_add_instance($data, $mform) {
         return false;
     }
 
+    \mod_crossduel\local\scoring::settings($data);
     $data->intelligenthints = 1;
     $data->timecreated = time();
     $data->timemodified = time();
@@ -184,6 +185,7 @@ function crossduel_update_instance($data, $mform) {
         return false;
     }
 
+    \mod_crossduel\local\scoring::settings($data);
     $data->id = $data->instance;
 
     $old = $DB->get_record('crossduel', ['id' => $data->id], '*', MUST_EXIST);
@@ -314,6 +316,10 @@ function crossduel_get_user_grade_record(stdClass $crossduel, int $userid): ?std
 
     global $DB;
 
+    if ((float)($crossduel->wordpenalty ?? 0) > 0) {
+        $marks = \mod_crossduel\local\scoring::marks($crossduel, $userid);
+        return crossduel_make_grade($userid, 100 * ($marks[$userid] ?? 0) / $maxgrade, $maxgrade);
+    }
     $completed = $DB->record_exists_select(
         'crossduel_game',
         'crossduelid = ? AND status = ? AND (playera = ? OR playerb = ?)',
@@ -435,8 +441,6 @@ function crossduel_grade_item_delete($crossduel) {
  * @return void
  */
 function crossduel_update_grades($crossduel, $userid = 0) {
-    global $DB;
-
     if (!empty($userid)) {
         crossduel_update_user_grade($crossduel, (int)$userid);
         return;
@@ -447,6 +451,27 @@ function crossduel_update_grades($crossduel, $userid = 0) {
         crossduel_grade_item_update($crossduel);
         return;
     }
+
+    if ((float)($crossduel->wordpenalty ?? 0) > 0) {
+        $grades = [];
+        foreach (\mod_crossduel\local\scoring::marks($crossduel) as $id => $mark) {
+            $grades[$id] = crossduel_make_grade((int)$id, 100 * $mark / $maxgrade, $maxgrade);
+        }
+        crossduel_grade_item_update($crossduel, $grades ?: null);
+        return;
+    }
+
+    crossduel_rebuild_unpenalised($crossduel, $maxgrade);
+}
+
+/**
+ * Rebuild grades using the original full-credit rules for unpenalised activities.
+ *
+ * @param stdClass $crossduel Activity.
+ * @param float $maxgrade Maximum mark.
+ */
+function crossduel_rebuild_unpenalised(stdClass $crossduel, float $maxgrade): void {
+    global $DB;
 
     // Group solo answers once, including attempts with no correct answers.
     $sql = "SELECT a.userid, COUNT(aw.id) AS solved
@@ -567,7 +592,7 @@ function crossduel_has_history(int $id): bool {
  * @return bool
  */
 function crossduel_rules_changed(stdClass $old, stdClass $data): bool {
-    foreach (['grade', 'revealpercent', 'passpercentage'] as $field) {
+    foreach (['grade', 'wordpenalty', 'sharedpenalty', 'revealpercent', 'passpercentage'] as $field) {
         if (isset($data->$field) && (float)$data->$field !== (float)$old->$field) {
             return true;
         }

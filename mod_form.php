@@ -114,10 +114,21 @@ class mod_crossduel_mod_form extends moodleform_mod {
             get_string('passpercentagehelptext', 'crossduel')
         );
 
+        $mform->addElement('text', 'wordpenalty', get_string('wordpenalty', 'crossduel'), ['size' => 8]);
+        $mform->setType('wordpenalty', PARAM_RAW_TRIMMED);
+        $mform->setDefault('wordpenalty', '0');
+        $mform->addElement('static', 'penaltyexample', '', get_string('penaltyexample', 'crossduel'));
+        $mform->addElement('select', 'sharedpenalty', get_string('sharedpenalty', 'crossduel'), [
+            0 => get_string('penaltyindividual', 'crossduel'),
+            1 => get_string('penaltyboth', 'crossduel'),
+        ]);
+        $mform->setDefault('sharedpenalty', 0);
+        $mform->addElement('static', 'penaltyhelp', '', get_string('penaltyhelp', 'crossduel'));
+
         $this->standard_grading_coursemodule_elements();
         $this->standard_coursemodule_elements();
         if (!empty($this->current->instance) && crossduel_has_history((int)$this->current->instance)) {
-            foreach (['wordlist', 'revealpercent', 'passpercentage', 'grade'] as $field) {
+            foreach (['wordlist', 'wordpenalty', 'sharedpenalty', 'revealpercent', 'passpercentage', 'grade'] as $field) {
                 if ($mform->elementExists($field)) {
                     $mform->freeze($field);
                 }
@@ -147,6 +158,9 @@ class mod_crossduel_mod_form extends moodleform_mod {
             $errors['wordlist'] = get_string($problem, 'crossduel');
         }
 
+        if (!\mod_crossduel\local\scoring::valid($data['wordpenalty'] ?? '0')) {
+            $errors['wordpenalty'] = get_string('penaltyinvalid', 'crossduel');
+        }
         $ranges = ['revealpercent' => [5, 50], 'passpercentage' => [0, 100]];
         foreach ($ranges as $field => [$min, $max]) {
             $value = $data[$field] ?? null;

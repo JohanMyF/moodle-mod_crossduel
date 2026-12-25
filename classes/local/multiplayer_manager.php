@@ -400,7 +400,7 @@ class multiplayer_manager {
     }
 
     /**
-     * Close a solved board and award full credit to both partners.
+     * Close a solved board and award each partner their earned marks.
      *
      * @param stdClass $game
      * @param array $layoutrows
@@ -423,7 +423,9 @@ class multiplayer_manager {
             }
         }
 
+        $crossduel = $DB->get_record('crossduel', ['id' => $game->crossduelid], '*', MUST_EXIST);
         if ($game->status !== 'completed') {
+            scoring::finish($crossduel, $game, count($required));
             $game->status = 'completed';
             $game->lastmove = get_string('mp_lastmove_completed', 'crossduel');
             $game->lastmovetime = time();
@@ -432,10 +434,9 @@ class multiplayer_manager {
             $DB->update_record('crossduel_game', $game);
         }
 
-        $crossduel = $DB->get_record('crossduel', ['id' => $game->crossduelid], '*', MUST_EXIST);
-        $finalgrade = isset($crossduel->grade) ? (float)$crossduel->grade : 100.0;
-
-        self::push_explicit_grade($crossduel, (int)$game->playera, $finalgrade);
-        self::push_explicit_grade($crossduel, (int)$game->playerb, $finalgrade);
+        $maximum = (float)($crossduel->grade ?? 100);
+        $penalised = (float)($crossduel->wordpenalty ?? 0) > 0;
+        self::push_explicit_grade($crossduel, (int)$game->playera, $penalised ? (float)$game->playerascore : $maximum);
+        self::push_explicit_grade($crossduel, (int)$game->playerb, $penalised ? (float)$game->playerbscore : $maximum);
     }
 }

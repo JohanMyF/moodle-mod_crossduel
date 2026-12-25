@@ -111,6 +111,11 @@ function xmldb_crossduel_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121701, 'crossduel');
     }
 
+    if ($oldversion < 2026122402) {
+        crossduel_upgrade_scoring($dbman);
+        upgrade_mod_savepoint(true, 2026122402, 'crossduel');
+    }
+
     return true;
 }
 
@@ -166,5 +171,25 @@ function crossduel_upgrade_attempt_tables(database_manager $dbman): void {
 
     if (!$dbman->table_exists($table)) {
         $dbman->create_table($table);
+    }
+}
+
+/**
+ * Preserve historical grades by leaving penalties off on existing boards.
+ *
+ * @param database_manager $dbman Schema manager.
+ */
+function crossduel_upgrade_scoring(database_manager $dbman): void {
+    $fields = [
+        ['crossduel', 'wordpenalty', XMLDB_TYPE_NUMBER, '5', '4', 'grade'],
+        ['crossduel', 'sharedpenalty', XMLDB_TYPE_INTEGER, '1', null, 'wordpenalty'],
+        ['crossduel_attempt_word', 'wrongcount', XMLDB_TYPE_INTEGER, '10', null, 'issolved'],
+    ];
+    foreach ($fields as [$name, $column, $type, $length, $decimals, $previous]) {
+        $table = new xmldb_table($name);
+        $field = new xmldb_field($column, $type, $length, null, XMLDB_NOTNULL, null, '0', $previous);
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
     }
 }
