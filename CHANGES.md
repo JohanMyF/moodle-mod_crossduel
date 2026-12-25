@@ -1,3 +1,19 @@
+# Cross Duel 0.4.0 RC1
+
+Build 2026122503, 25 December 2026. Release candidate for sandbox evaluation.
+Based on d5cc9c9. This candidate updates release metadata and documentation only.
+No schema or gameplay changes since the final Alpha 3 corrections.
+
+- Teachers can rehearse a board without recording a learner attempt.
+- Spaces and hyphens are optional when answering.
+- Optional wrong-answer deductions can apply individually or to both partners.
+- Optional repeat play supports highest or average grades across completed boards.
+- Teachers can widen invitations to eligible section or course participants.
+- Existing activities retain activity-only invitations, single attempts and their saved scoring settings.
+
+Back up the site before upgrading. Check both learners' grades and a restored activity
+in a sandbox before considering production deployment.
+
 # Cross Duel 0.4.0 alpha 3
 
 Build 2026122502. Existing activities keep activity-only invitations. Teachers can
