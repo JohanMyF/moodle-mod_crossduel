@@ -24,6 +24,30 @@
  */
 
 /**
+ * Upgrade legacy attempt and presence tables before applying board changes.
+ *
+ * @param int $oldversion Installed build.
+ * @param database_manager $dbman Schema manager.
+ */
+function crossduel_upgrade_legacy(int $oldversion, database_manager $dbman): void {
+    if ($oldversion < 2026033002) {
+        crossduel_upgrade_attempt_tables($dbman);
+        upgrade_mod_savepoint(true, 2026033002, 'crossduel');
+    }
+
+    if ($oldversion < 2026040101) {
+        crossduel_upgrade_presence($dbman);
+        upgrade_mod_savepoint(true, 2026040101, 'crossduel');
+    }
+
+    if ($oldversion < 2026040106) {
+        // Ensure presence exists for installations that skipped the original step.
+        crossduel_upgrade_presence($dbman);
+        upgrade_mod_savepoint(true, 2026040106, 'crossduel');
+    }
+}
+
+/**
  * Apply schema changes in ascending build order.
  *
  * @param int $oldversion
@@ -34,20 +58,9 @@ function xmldb_crossduel_upgrade($oldversion) {
 
     $dbman = $DB->get_manager();
 
+    crossduel_upgrade_legacy($oldversion, $dbman);
+
     if ($oldversion < 2026121701) {
-        if ($oldversion < 2026033002) {
-            crossduel_upgrade_attempt_tables($dbman);
-            upgrade_mod_savepoint(true, 2026033002, 'crossduel');
-        }
-        if ($oldversion < 2026040101) {
-            crossduel_upgrade_presence($dbman);
-            upgrade_mod_savepoint(true, 2026040101, 'crossduel');
-        }
-        if ($oldversion < 2026040106) {
-            // Ensure presence exists for installations that skipped the original step.
-            crossduel_upgrade_presence($dbman);
-            upgrade_mod_savepoint(true, 2026040106, 'crossduel');
-        }
         crossduel_upgrade_hints($dbman);
         upgrade_mod_savepoint(true, 2026121701, 'crossduel');
     }
