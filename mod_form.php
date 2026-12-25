@@ -98,6 +98,29 @@ class mod_crossduel_mod_form extends moodleform_mod {
             get_string('revealpercenthelptext', 'crossduel')
         );
 
+        $this->add_invitation_fields();
+        $this->add_replay_fields();
+        $this->add_scoring_fields();
+
+        $this->standard_grading_coursemodule_elements();
+        $this->standard_coursemodule_elements();
+        if (!empty($this->current->instance) && crossduel_has_history((int)$this->current->instance)) {
+            $locked = ['wordlist', 'wordpenalty', 'sharedpenalty', 'revealpercent', 'passpercentage', 'grade'];
+            foreach (array_merge($locked, ['allowreplay', 'useaverage']) as $field) {
+                if ($mform->elementExists($field)) {
+                    $mform->freeze($field);
+                }
+            }
+            $mform->addElement('static', 'lockednotice', '', get_string('ruleslocked', 'crossduel'));
+        }
+        $this->add_action_buttons();
+    }
+
+    /**
+     * Configure who may be invited and when solo progress prevents pairing.
+     */
+    private function add_invitation_fields(): void {
+        $mform = $this->_form;
         $mform->addElement(
             'text',
             'passpercentage',
@@ -121,21 +144,6 @@ class mod_crossduel_mod_form extends moodleform_mod {
         ]);
         $mform->setDefault('invitescope', 0);
         $mform->addElement('static', 'scopehelp', '', get_string('scopehelp', 'crossduel'));
-        $this->add_replay_fields();
-        $this->add_scoring_fields();
-
-        $this->standard_grading_coursemodule_elements();
-        $this->standard_coursemodule_elements();
-        if (!empty($this->current->instance) && crossduel_has_history((int)$this->current->instance)) {
-            $locked = ['wordlist', 'wordpenalty', 'sharedpenalty', 'revealpercent', 'passpercentage', 'grade'];
-            foreach (array_merge($locked, ['allowreplay', 'useaverage']) as $field) {
-                if ($mform->elementExists($field)) {
-                    $mform->freeze($field);
-                }
-            }
-            $mform->addElement('static', 'lockednotice', '', get_string('ruleslocked', 'crossduel'));
-        }
-        $this->add_action_buttons();
     }
 
     /**
