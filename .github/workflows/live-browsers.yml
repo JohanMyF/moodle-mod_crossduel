@@ -142,7 +142,12 @@ jobs:
               'name' => 'Animal crossword - 20 clues', 'intro' => 'Take turns.', 'introformat' => FORMAT_HTML,
               'wordlist' => "EAGLE|Bird of prey with a hooked beak and powerful talons\nWHALE|Marine mammal that breathes through a blowhole\nGECKO|Small lizard known for climbing smooth walls\nOTTER|Playful aquatic mammal that often eats shellfish\nRAVEN|Large black bird associated with a poem by Edgar Allan Poe\nBISON|Shaggy wild cattle of the North American plains\nKOALA|Australian marsupial that feeds mainly on eucalyptus leaves\nHORSE|Hoofed animal ridden by a jockey\nGOOSE|Waterbird whose young are called goslings\nHYENA|African carnivore with powerful jaws and a distinctive laughing call\nCAMEL|Desert mammal that stores fat in its humps\nSNAKE|Legless reptile with a forked tongue\nLAMB|Young sheep\nKIWI|Flightless New Zealand bird with nostrils near the tip of its bill\nFOAL|Young member of the horse family\nCRAB|Ten-legged crustacean famous for walking sideways\nMINK|Semi-aquatic relative of the weasel prized for its fur\nWOLF|Wild canine that hunts in packs and howls\nCARP|Freshwater fish whose ornamental varieties include koi\nLYNX|Wild cat with tufted ears and a short tail", 'grade' => 80, 'passpercentage' => 75, 'revealpercent' => 10,
           ];
+          if ((int)get_config('mod_crossduel', 'version') >= 2026122501) {
+              $settings->allowreplay = 1;
+              file_put_contents('replay-enabled.txt', '1');
+          }
           $cm = add_moduleinfo(clone $settings, $course);
+          unset($settings->allowreplay);
           $settings->name = 'Second crossword for the teacher';
           $scoring = (int)get_config('mod_crossduel', 'version') >= 2026122402;
           if ($scoring) {
@@ -459,6 +464,20 @@ jobs:
                       await capture(page,'23-completed-'+name);
                   }
                   log('PASS both browsers reached completion without manual refresh');
+                  if (fs.existsSync('replay-enabled.txt')) {
+                      const again = {name:'Start another attempt',exact:true};
+                      await readyForPlay(c);
+                      await c.getByRole('button',again).click();
+                      await c.locator('form.crossduel-answer-form select[name=wordid]').waitFor();
+                      assert.equal(await c.locator('form.crossduel-answer-form select[name=wordid] option').count(),20);
+                      await c.getByText(/Completed attempts: 1/).first().waitFor();
+                      await j.reload();
+                      await j.locator('.crossduel-complete-card').first().waitFor();
+                      await j.getByRole('button',again).waitFor();
+                      await capture(c,'24-new-attempt');
+                      await capture(j,'25-partner-completed');
+                      log('PASS new board with 20 clues and partner still completed');
+                  }
                   // A second activity leaves the first board and its grades intact.
                   const teacher = await login(chromium,'alex');
                   teacher.on('pageerror',e=>faults.push('teacher '+e.message));
