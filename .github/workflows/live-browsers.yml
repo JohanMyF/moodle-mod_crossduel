@@ -215,6 +215,13 @@ jobs:
               console.log(message);
               fs.appendFileSync('evidence/run.txt', message + '\n');
           };
+          async function readyForPlay(page) {
+              await page.waitForFunction(() => typeof window.require === 'function' && !window.M?.util?.pending_js?.length);
+              await page.evaluate(() => new Promise((resolve,reject) => {
+                  const timer = setTimeout(() => reject(Error('Moodle modules did not finish loading')),15000);
+                  window.require(['jquery','mod_crossduel/poller'], () => { clearTimeout(timer); resolve(true); }, reject);
+              }));
+          }
           async function login(engine, username) {
               const browser = await engine.launch();
               engines.push(browser);
@@ -485,6 +492,7 @@ jobs:
                       const choice = solo.locator('select[name="wordid"]');
                       const eagle = await choice.locator('option').filter({hasText:'Bird of prey'}).getAttribute('value');
                       for (const [guess,feedback] of [['owl',/This guess cost 1[.,]00 marks/],['eagle',/You earned 3[.,]00 of 4[.,]00/]]) {
+                          await readyForPlay(j);
                           await choice.selectOption(eagle);
                           await solo.locator('input[name="useranswer"]').fill(guess);
                           await solo.locator('input[name="submitanswer"]').click();
@@ -496,24 +504,29 @@ jobs:
                   const partner = '.crossduel-partner-row';
                   await teacher.locator(partner).filter({hasText:'Johnny'}).waitFor({state:'visible'});
                   await teacher.locator('.crossduel-details > summary').click();
+                  await readyForPlay(j);
                   await j.locator(refresh).click();
+                  await readyForPlay(j);
                   await j.locator(partner).filter({hasText:'Alex'}).locator('input[name="inviteplayer"]').click();
                   const accept = teacher.locator('input[name="acceptinvite"]').first();
                   await accept.waitFor({state:'visible',timeout:25000});
                   assert.match(await teacher.locator('.crossduel-multiplayer-card [role="status"]').innerText(),/Johnny/i);
                   assert.ok(await teacher.locator('input[name="declineinvite"]').first().isVisible());
                   await teacher.screenshot({path:'evidence/teacher-invitation.png',fullPage:true});
+                  await readyForPlay(teacher);
                   await accept.click();
                   for (const player of [teacher,j]) {
                       await player.locator('input[name="expectedstatus"][value="active"]').waitFor({state:'attached',timeout:25000});
                   }
                   log('PASS teacher approval, refresh players, automatic invitation and acceptance in a second activity');
                   if (fs.existsSync('scoring-enabled.txt')) {
+                      await Promise.all([readyForPlay(j),readyForPlay(teacher)]);
                       await j.locator(submit).waitFor({state:'visible'});
                       await j.locator('input[name="useranswer"]:visible').fill('WRONG');
                       await j.locator(submit).click();
                       await j.getByText(/This guess cost 1[.,]00 marks/).first().waitFor();
                       for (const p of [j,teacher]) {
+                          log('Checking shared maximum for '+(p===j?'Johnny':'Alex'));
                           await p.getByText(/maximum possible score for this game is now 79[.,]00/).first().waitFor();
                       }
                       log('PASS shared penalty reduced both possible scores to 79 of 80');

@@ -311,6 +311,9 @@ jobs:
               checklab(count(Games::get_incoming_invites($activity->id, $ids[6])) === 1, 'Pending invitation retained');
               $new = makeboard(get_course($activity->course), 'New');
               $newrows = Board::get_approved_layout_rows($new->id);
+              $DB->set_field('crossduel', 'wordpenalty', 0.2537, ['id'=>$new->id]);
+              $saved = $DB->get_field('crossduel', 'wordpenalty', ['id'=>$new->id], MUST_EXIST);
+              checklab((float)$saved === 0.2537, 'Upgraded database retains four decimal places for penalties');
               checklab((int)$new->intelligenthints === 1 && count(Board::get_activity_hints($new, $newrows, [])) === 1,
                   'New activity has one balanced hint');
           }
