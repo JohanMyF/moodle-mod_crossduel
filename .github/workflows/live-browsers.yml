@@ -616,7 +616,26 @@ jobs:
           php grades.php | tee evidence/grades.txt
       - name: Check accessibility scan results
         run: |
-          node -e "const a=require('./evidence/accessibility.json'); if(a.length!==10 || a.some(s=>s.error || s.violations.length))process.exit(1)"
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const scans = require('./evidence/accessibility.json');
+          const expected = [
+              '01-charlie-invites', '02-johnny-accepts',
+              '03-charlie-across', '04-johnny-down',
+              '11-charlie-across', '12-johnny-down',
+              '21-charlie-across', '22-johnny-down',
+              '23-completed-charlie', '23-completed-johnny',
+              '24-new-attempt', '25-partner-completed'
+          ];
+          assert.deepEqual(scans.map(scan => scan.label).sort(), expected.sort(), 'Expected each of the 12 screens exactly once');
+          for (const scan of scans) {
+              assert.ok(!scan.error, scan.label + ': ' + scan.error);
+              assert.ok(Number.isInteger(scan.passes) && scan.passes > 0, scan.label + ': no passing checks');
+              assert.deepEqual(scan.violations, [], scan.label + ': accessibility violations');
+              console.log(scan.label, 'PASS', scan.passes, 'manual review:', scan.review.join(', ') || 'none');
+          }
+          console.log('PASS all 12 expected accessibility scans');
+          JS
       - name: Keep screenshots and diagnostics
         if: always()
         uses: actions/upload-artifact@v7
