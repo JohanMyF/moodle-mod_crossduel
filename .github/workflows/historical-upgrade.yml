@@ -276,6 +276,14 @@ jobs:
               checklab(count($records) === $n, "$phase $table rows = $n");
               foreach ($records as $record) {
                   if (!$modern && $table === 'crossduel') { unset($record->intelligenthints); }
+                  if (!$seed && $target >= 2026122402) {
+                      $newfields = ['crossduel'=>['wordpenalty','sharedpenalty'],'crossduel_attempt_word'=>['wrongcount']];
+                      foreach ($newfields[$table] ?? [] as $column) {
+                          checklab(isset($record->$column) && is_numeric($record->$column) && (float)$record->$column === 0.0,
+                              "$phase $table.$column starts at zero");
+                          unset($record->$column);
+                      }
+                  }
                   $snapshot[$table][] = (array)$record;
               }
           }

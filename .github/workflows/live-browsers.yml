@@ -144,6 +144,12 @@ jobs:
           ];
           $cm = add_moduleinfo(clone $settings, $course);
           $settings->name = 'Second crossword for the teacher';
+          $scoring = (int)get_config('mod_crossduel', 'version') >= 2026122402;
+          if ($scoring) {
+              $settings->wordpenalty = 0.25;
+              $settings->sharedpenalty = 1;
+              file_put_contents('scoring-enabled.txt', '1');
+          }
           $second = add_moduleinfo(clone $settings, $course);
           file_put_contents('second.txt', (string)$second->coursemodule);
           require_once($CFG->dirroot . '/mod/crossduel/lib.php');
@@ -473,6 +479,19 @@ jobs:
                   assert.equal(await teacher.locator('input[name="inviteplayer"]').count(),0);
                   await j.goto(second);
                   await j.locator(refresh).waitFor({state:'visible'});
+                  if (fs.existsSync('scoring-enabled.txt')) {
+                      await j.getByText(/Penalties apply/).first().waitFor();
+                      const solo = j.locator('form').filter({has:j.locator('input[name="submitanswer"]')});
+                      const choice = solo.locator('select[name="wordid"]');
+                      const eagle = await choice.locator('option').filter({hasText:'Bird of prey'}).getAttribute('value');
+                      for (const [guess,feedback] of [['owl',/This guess cost 1[.,]00 marks/],['eagle',/You earned 3[.,]00 of 4[.,]00/]]) {
+                          await choice.selectOption(eagle);
+                          await solo.locator('input[name="useranswer"]').fill(guess);
+                          await solo.locator('input[name="submitanswer"]').click();
+                          await j.getByText(feedback).first().waitFor();
+                      }
+                      log('PASS learner saw the penalty, a one-mark loss and three marks earned on correction');
+                  }
                   await teacher.locator(refresh).click();
                   const partner = '.crossduel-partner-row';
                   await teacher.locator(partner).filter({hasText:'Johnny'}).waitFor({state:'visible'});
@@ -489,6 +508,16 @@ jobs:
                       await player.locator('input[name="expectedstatus"][value="active"]').waitFor({state:'attached',timeout:25000});
                   }
                   log('PASS teacher approval, refresh players, automatic invitation and acceptance in a second activity');
+                  if (fs.existsSync('scoring-enabled.txt')) {
+                      await j.locator(submit).waitFor({state:'visible'});
+                      await j.locator('input[name="useranswer"]:visible').fill('WRONG');
+                      await j.locator(submit).click();
+                      await j.getByText(/This guess cost 1[.,]00 marks/).first().waitFor();
+                      for (const p of [j,teacher]) {
+                          await p.getByText(/maximum possible score for this game is now 79[.,]00/).first().waitFor();
+                      }
+                      log('PASS shared penalty reduced both possible scores to 79 of 80');
+                  }
                   if(faults.length)throw Error('Browser errors: '+faults.join(' | '));
               } catch(e) {
                   log('FAIL '+e.message);
@@ -539,6 +568,11 @@ jobs:
               }
           }
           $secondcm = get_coursemodule_from_id('crossduel', (int)file_get_contents('second.txt'), 0, false, MUST_EXIST);
+          if ((int)get_config('mod_crossduel', 'version') >= 2026122402) {
+              $item2 = $DB->get_field('grade_items','id',['itemmodule'=>'crossduel','iteminstance'=>$secondcm->instance,'itemnumber'=>0],MUST_EXIST);
+              $award = $DB->get_field('grade_grades','rawgrade',['itemid'=>$item2,'userid'=>$players[1]],MUST_EXIST);
+              if ((float)$award !== 3.0) { throw new RuntimeException('The feedback must match the recorded solo mark'); }
+          }
           $next = $DB->get_record('crossduel_game', ['crossduelid'=>$secondcm->instance], '*', MUST_EXIST);
           $teacherid = $DB->get_field('user','id',['username'=>'alex'],MUST_EXIST);
           if ($next->status !== 'active' || $next->playera != $players[1] || $next->playerb != $teacherid) {
