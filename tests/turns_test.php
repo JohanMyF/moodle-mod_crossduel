@@ -127,7 +127,9 @@ final class turns_test extends baseline_base {
             $row = $rows[$index];
             $correct = answer_manager::is_correct($answer, $row);
             $this->assertSame($expected, $correct);
+            $previous = (int)$game->timemodified;
             multiplayer_manager::store_move($game, $rows, $player, $row, $answer, $correct);
+            $this->assertGreaterThan($previous, (int)$game->timemodified);
             $game = $DB->get_record('crossduel_game', ['id' => $game->id], '*', MUST_EXIST);
             $this->assertCount($count, multiplayer_manager::get_solved_word_ids($game));
             multiplayer_manager::finalize_if_complete($game, $rows);

@@ -114,16 +114,7 @@ class mod_crossduel_mod_form extends moodleform_mod {
             get_string('passpercentagehelptext', 'crossduel')
         );
 
-        $mform->addElement('text', 'wordpenalty', get_string('wordpenalty', 'crossduel'), ['size' => 8]);
-        $mform->setType('wordpenalty', PARAM_RAW_TRIMMED);
-        $mform->setDefault('wordpenalty', '0');
-        $mform->addElement('static', 'penaltyexample', '', get_string('penaltyexample', 'crossduel'));
-        $mform->addElement('select', 'sharedpenalty', get_string('sharedpenalty', 'crossduel'), [
-            0 => get_string('penaltyindividual', 'crossduel'),
-            1 => get_string('penaltyboth', 'crossduel'),
-        ]);
-        $mform->setDefault('sharedpenalty', 0);
-        $mform->addElement('static', 'penaltyhelp', '', get_string('penaltyhelp', 'crossduel'));
+        $this->add_scoring_fields();
 
         $this->standard_grading_coursemodule_elements();
         $this->standard_coursemodule_elements();
@@ -136,6 +127,23 @@ class mod_crossduel_mod_form extends moodleform_mod {
             $mform->addElement('static', 'lockednotice', '', get_string('ruleslocked', 'crossduel'));
         }
         $this->add_action_buttons();
+    }
+
+    /**
+     * Explain the per-word penalty and identify whose marks it affects.
+     */
+    private function add_scoring_fields(): void {
+        $mform = $this->_form;
+        $mform->addElement('text', 'wordpenalty', get_string('wordpenalty', 'crossduel'), ['size' => 8]);
+        $mform->setType('wordpenalty', PARAM_RAW_TRIMMED);
+        $mform->setDefault('wordpenalty', '0');
+        $mform->addElement('static', 'penaltyexample', '', get_string('penaltyexample', 'crossduel'));
+        $mform->addElement('select', 'sharedpenalty', get_string('sharedpenalty', 'crossduel'), [
+            0 => get_string('penaltyindividual', 'crossduel'),
+            1 => get_string('penaltyboth', 'crossduel'),
+        ]);
+        $mform->setDefault('sharedpenalty', 0);
+        $mform->addElement('static', 'penaltyhelp', '', get_string('penaltyhelp', 'crossduel'));
     }
 
     /**

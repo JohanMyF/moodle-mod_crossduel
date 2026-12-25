@@ -260,7 +260,9 @@ class multiplayer_manager {
         sort($ids);
 
         $game->solvedwordsjson = json_encode(array_values($ids));
-        $game->timemodified = time();
+        // Pollers require a strictly newer revision even for two moves in one second.
+        // Keep lastmovetime as the actual wall-clock time.
+        $game->timemodified = max(time(), (int)$game->timemodified + 1);
 
         $DB->update_record('crossduel_game', $game);
     }

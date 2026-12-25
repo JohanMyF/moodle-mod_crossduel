@@ -49,23 +49,7 @@ function xmldb_crossduel_upgrade($oldversion) {
          * Table: crossduel_presence
          * ---------------------------------------------------------
          */
-        $table = new xmldb_table('crossduel_presence');
-
-        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
-        $table->add_field('crossduelid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-        $table->add_field('lastseen', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-
-        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
-
-        $table->add_index('crossduelid_idx', XMLDB_INDEX_NOTUNIQUE, ['crossduelid']);
-        $table->add_index('userid_idx', XMLDB_INDEX_NOTUNIQUE, ['userid']);
-        $table->add_index('lastseen_idx', XMLDB_INDEX_NOTUNIQUE, ['lastseen']);
-        $table->add_index('crossduel_user_uix', XMLDB_INDEX_UNIQUE, ['crossduelid', 'userid']);
-
-        if (!$dbman->table_exists($table)) {
-            $dbman->create_table($table);
-        }
+        crossduel_upgrade_presence($dbman);
 
         /*
          * Savepoint
@@ -80,23 +64,7 @@ function xmldb_crossduel_upgrade($oldversion) {
          * previous version bump skipped the original 2026040101 block.
          * ---------------------------------------------------------
          */
-        $table = new xmldb_table('crossduel_presence');
-
-        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
-        $table->add_field('crossduelid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-        $table->add_field('lastseen', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-
-        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
-
-        $table->add_index('crossduelid_idx', XMLDB_INDEX_NOTUNIQUE, ['crossduelid']);
-        $table->add_index('userid_idx', XMLDB_INDEX_NOTUNIQUE, ['userid']);
-        $table->add_index('lastseen_idx', XMLDB_INDEX_NOTUNIQUE, ['lastseen']);
-        $table->add_index('crossduel_user_uix', XMLDB_INDEX_UNIQUE, ['crossduelid', 'userid']);
-
-        if (!$dbman->table_exists($table)) {
-            $dbman->create_table($table);
-        }
+        crossduel_upgrade_presence($dbman);
 
         upgrade_mod_savepoint(true, 2026040106, 'crossduel');
     }
@@ -114,6 +82,14 @@ function xmldb_crossduel_upgrade($oldversion) {
     if ($oldversion < 2026122402) {
         crossduel_upgrade_scoring($dbman);
         upgrade_mod_savepoint(true, 2026122402, 'crossduel');
+    }
+
+    if ($oldversion < 2026122500) {
+        // An earlier Alpha 2a upgrade could have created a whole-number column.
+        $table = new xmldb_table('crossduel');
+        $field = new xmldb_field('wordpenalty', XMLDB_TYPE_NUMBER, '5, 4', null, XMLDB_NOTNULL, null, '0', 'grade');
+        $dbman->change_field_precision($table, $field);
+        upgrade_mod_savepoint(true, 2026122500, 'crossduel');
     }
 
     return true;
@@ -181,15 +157,40 @@ function crossduel_upgrade_attempt_tables(database_manager $dbman): void {
  */
 function crossduel_upgrade_scoring(database_manager $dbman): void {
     $fields = [
-        ['crossduel', 'wordpenalty', XMLDB_TYPE_NUMBER, '5', '4', 'grade'],
-        ['crossduel', 'sharedpenalty', XMLDB_TYPE_INTEGER, '1', null, 'wordpenalty'],
-        ['crossduel_attempt_word', 'wrongcount', XMLDB_TYPE_INTEGER, '10', null, 'issolved'],
+        ['crossduel', 'wordpenalty', XMLDB_TYPE_NUMBER, '5, 4', 'grade'],
+        ['crossduel', 'sharedpenalty', XMLDB_TYPE_INTEGER, '1', 'wordpenalty'],
+        ['crossduel_attempt_word', 'wrongcount', XMLDB_TYPE_INTEGER, '10', 'issolved'],
     ];
-    foreach ($fields as [$name, $column, $type, $length, $decimals, $previous]) {
+    foreach ($fields as [$name, $column, $type, $length, $previous]) {
         $table = new xmldb_table($name);
         $field = new xmldb_field($column, $type, $length, null, XMLDB_NOTNULL, null, '0', $previous);
         if (!$dbman->field_exists($table, $field)) {
             $dbman->add_field($table, $field);
         }
+    }
+}
+
+/**
+ * Ensure the lobby table exists at either historical savepoint.
+ *
+ * @param database_manager $dbman Database schema manager.
+ */
+function crossduel_upgrade_presence(database_manager $dbman): void {
+    $table = new xmldb_table('crossduel_presence');
+
+    $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+    $table->add_field('crossduelid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+    $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+    $table->add_field('lastseen', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+
+    $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+
+    $table->add_index('crossduelid_idx', XMLDB_INDEX_NOTUNIQUE, ['crossduelid']);
+    $table->add_index('userid_idx', XMLDB_INDEX_NOTUNIQUE, ['userid']);
+    $table->add_index('lastseen_idx', XMLDB_INDEX_NOTUNIQUE, ['lastseen']);
+    $table->add_index('crossduel_user_uix', XMLDB_INDEX_UNIQUE, ['crossduelid', 'userid']);
+
+    if (!$dbman->table_exists($table)) {
+        $dbman->create_table($table);
     }
 }
