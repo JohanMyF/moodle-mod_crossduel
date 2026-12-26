@@ -202,7 +202,7 @@ class mod_crossduel_mod_form extends moodleform_mod {
         if (!\mod_crossduel\local\scoring::valid($data['wordpenalty'] ?? '0')) {
             $errors['wordpenalty'] = get_string('penaltyinvalid', 'crossduel');
         }
-        $ranges = ['revealpercent' => [5, 50], 'passpercentage' => [0, 100]];
+        $ranges = ['revealpercent' => [0, 50], 'passpercentage' => [0, 100]];
         foreach ($ranges as $field => [$min, $max]) {
             $value = $data[$field] ?? null;
             if (!is_numeric($value) || $value < $min || $value > $max) {

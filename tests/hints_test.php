@@ -127,6 +127,20 @@ final class hints_test extends \advanced_testcase {
     }
 
     /**
+     * Zero hides all opening hints while solved crossings remain visible.
+     */
+    public function test_zero_opening_hints(): void {
+        $rows = [$this->word(1, 'CAT', 'H', 2, 1), $this->word(2, 'BAR', 'V', 1, 2)];
+        $earned = ['2:1' => true, '2:2' => true, '2:3' => true];
+        foreach ([0, 1] as $mode) {
+            $settings = (object)['intelligenthints' => $mode, 'revealpercent' => 0];
+            $this->assertSame([], puzzle_manager::get_activity_hints($settings, $rows, []));
+            $this->assertSame($earned, puzzle_manager::get_activity_hints($settings, $rows, [1 => true]));
+            $this->assertCount(5, puzzle_manager::get_activity_hints($settings, $rows, [1 => true, 2 => true]));
+        }
+    }
+
+    /**
      * Older activities and older backups keep the previous hint policy.
      */
     public function test_legacy(): void {

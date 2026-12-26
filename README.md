@@ -1,6 +1,6 @@
 # Cross Duel (mod_crossduel)
 
-**0.4.0 RC1 · Build 2026122503 · Sandbox evaluation**
+**0.4.0 RC2 · Build 2026122600 · Sandbox evaluation**
 
 Cross Duel helps learners practise recalling vocabulary and concepts. They can solve a crossword alone or work in pairs. One partner solves Across clues and the other solves Down clues. Each correct answer reveals letters that can help with the next clue.
 
@@ -24,7 +24,7 @@ For a short debrief, ask each learner to explain one answer they needed a crossi
 
 The default lists eligible players seen in this activity in the last three minutes. Wider lists may include offline participants. Section mode checks access to the section. Course mode still checks activity access, so both lists can coincide. Use Moodle Separate groups to limit learners to group peers.
 
-Wider lists require permission to view course participants. Otherwise the activity list applies. Wider modes limit each sender to three invitations per activity in 15 minutes. Moodle notification delivery depends on preferences. Open the activity to accept or decline within 15 minutes.
+Wider lists require permission to view course participants. Otherwise the activity list applies. Wider modes limit each sender to three invitations per activity in 15 minutes. Check the Moodle notification bell and your notification preferences. Invitations can arrive silently. Open the activity to accept or decline within 15 minutes.
 
 Keep the activity tab active to see updates. Checks pause in hidden tabs and after ten idle minutes. Return to the tab or press a key to resume.
 
@@ -36,9 +36,9 @@ With one attempt, solo progress earns credit as words are solved. A completed pa
 
 ### Opening hints
 
-New activities count each occupied square once. The percentage rounds to the nearest whole square, with halves rounded up. A small board can start with zero hints. Starting letters have priority. Extra hints rotate among words and are spaced along each answer. A square stays hidden if revealing it would complete any answer at the start. This can reduce the actual count.
+Choose 0% to start without hints on any board. Solved answers still reveal crossing letters. The default is 10% and the maximum is 50%. New activities count each occupied square once. The percentage rounds to the nearest whole square, with halves rounded up. A small board can start with zero hints. Starting letters have priority. Extra hints rotate among words and are spaced along each answer. A square stays hidden if revealing it would complete any answer at the start. This can reduce the actual count.
 
-The same board and percentage give both learners the same hints after reload. Solving a clue reveals all of its letters, including crossings. Existing activities and restored older backups keep their original hint rule.
+The same board and percentage give both learners the same hints after reload. Solving a clue reveals all of its letters, including crossings. Existing activities and restored older backups keep their original hint rule at positive percentages.
 
 ## Managing play and reusing a course
 

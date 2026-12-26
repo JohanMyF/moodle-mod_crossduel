@@ -1,3 +1,12 @@
+# Cross Duel 0.4.0 RC2
+
+Build 2026122600, 26 December 2026. Sandbox evaluation.
+
+- Teachers can choose 0 to 50 percent opening hints. Zero starts with a blank board even for legacy puzzles.
+- Solved clues still reveal crossing letters. Existing positive hint settings are preserved.
+- Teacher guidance explains Moodle Separate groups. Learner guidance covers silent invitations.
+- No new group controls, scoring changes or database migrations.
+
 # Cross Duel 0.4.0 RC1
 
 Build 2026122503, 25 December 2026. Release candidate for sandbox evaluation.

@@ -48,7 +48,18 @@ final class hint_manager {
             return self::get_revealed_cells($rows, $percent, $solved);
         }
 
-        $visible = self::opening_hints($rows, $percent);
+        return self::add_solved_letters($rows, $solved, self::opening_hints($rows, $percent));
+    }
+
+    /**
+     * Preserve earned letters and crossings under both opening rules.
+     *
+     * @param array $rows Approved words.
+     * @param array $solved Solved word identifiers.
+     * @param array $visible Opening hints.
+     * @return array
+     */
+    private static function add_solved_letters(array $rows, array $solved, array $visible): array {
         foreach ($rows as $row) {
             if (isset($solved[(int)$row->wordid])) {
                 foreach (puzzle_manager::get_word_cells($row) as $cell) {
@@ -183,6 +194,9 @@ final class hint_manager {
      * @return array
      */
     public static function get_revealed_cells(array $layoutrows, float $revealpercent, array $solvedwordids): array {
+        if ($revealpercent <= 0) {
+            return self::add_solved_letters($layoutrows, $solvedwordids, []);
+        }
         $revealed = [];
         $occupied = [];
 
@@ -208,19 +222,6 @@ final class hint_manager {
             $revealed[$key] = true;
         }
 
-        foreach ($layoutrows as $row) {
-            if (!isset($solvedwordids[(int)$row->wordid])) {
-                continue;
-            }
-
-            $wordcells = puzzle_manager::get_word_cells($row);
-
-            foreach ($wordcells as $cell) {
-                $key = $cell['row'] . ':' . $cell['col'];
-                $revealed[$key] = true;
-            }
-        }
-
-        return $revealed;
+        return self::add_solved_letters($layoutrows, $solvedwordids, $revealed);
     }
 }
