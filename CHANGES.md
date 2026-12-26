@@ -1,3 +1,13 @@
+# Cross Duel 0.4.0 Stable
+
+Build 2026122602
+
+- Teachers can test boards without grades, set opening hints from 0% to 50% and use multi-word or hyphenated answers.
+- Optional penalties and repeat attempts give learners feedback on how each answer affects their score.
+- Teachers can choose invitation scope while respecting Moodle access and group settings.
+- Improved clue display, language support, handling of simultaneous submissions and invitation privacy documentation.
+- No changes to game logic or database schema since RC3.
+
 ## 0.4.0 RC3 · 2026122601
 
 - Localise preview and error messages and format clue text once for display.
