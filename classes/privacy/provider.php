@@ -100,6 +100,7 @@ class provider implements
             'lastseen' => 'privacy:metadata:crossduel_presence:lastseen',
         ], 'privacy:metadata:crossduel_presence');
 
+        $collection->add_subsystem_link('core_message', [], 'privacy:metadata:core_message');
         return $collection;
     }
 

@@ -116,7 +116,7 @@ class multiplayer_manager {
             foreach ($players as $player) {
                 $lock = $factory->get_lock($activityid . '_' . $player, 5);
                 if (!$lock) {
-                    throw new \moodle_exception('locktimeout');
+                    throw new \moodle_exception('recordbusy', 'crossduel');
                 }
                 $locks[] = $lock;
             }

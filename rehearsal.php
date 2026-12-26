@@ -68,7 +68,8 @@ foreach (puzzle_manager::get_display_rows($rows) as $row) {
     $length = answer_manager::enumeration($row->rawword);
     $fields[] = [
         'key' => $key,
-        'label' => "{$row->cluenumber} {$direction} ({$length}) — {$row->cluetext}",
+        'label' => "{$row->cluenumber} {$direction} ({$length}) — " .
+            \mod_crossduel\local\clue_display::plain($row->cluetext, $context),
         'answer' => $value,
         'feedback' => $feedback,
     ];

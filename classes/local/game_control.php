@@ -111,7 +111,7 @@ final class game_control {
         $factory = \core\lock\lock_config::get_lock_factory('mod_crossduel_game');
         $lock = $factory->get_lock('game_' . $id, 5);
         if (!$lock) {
-            throw new \moodle_exception('locktimeout');
+            throw new \moodle_exception('recordbusy', 'crossduel');
         }
         try {
             $game = $DB->get_record('crossduel_game', ['id' => $id, 'crossduelid' => $instance, 'status' => $expected]);

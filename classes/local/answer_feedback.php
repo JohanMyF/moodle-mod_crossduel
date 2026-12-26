@@ -117,12 +117,13 @@ class answer_feedback {
      * @return string
      */
     public static function issue(stdClass $activity): string {
-        global $SESSION;
+        global $USER;
         if (empty($activity->allowreplay) && (float)($activity->wordpenalty ?? 0) <= 0) {
             return '';
         }
-        $token = random_string(24);
-        $SESSION->crossduelforms[$activity->id] = $token;
+        $cache = \cache::make('mod_crossduel', 'formtokens');
+        $token = bin2hex(random_bytes(16));
+        $cache->set('u' . $USER->id . 'a' . $activity->id, $token);
         return $token;
     }
 
@@ -130,18 +131,20 @@ class answer_feedback {
      * Reject repeated submissions and old tabs before recording a penalty.
      *
      * @param stdClass $activity Settings.
+     * @param string $submitted Cleaned reference from the submitted form.
      * @return bool
      */
-    public static function consume(stdClass $activity): bool {
-        global $SESSION;
+    public static function consume(stdClass $activity, string $submitted): bool {
+        global $USER;
         if (empty($activity->allowreplay) && (float)($activity->wordpenalty ?? 0) <= 0) {
             return true;
         }
-        $expected = $SESSION->crossduelforms[$activity->id] ?? null;
-        if (!$expected || $expected !== optional_param('formtoken', '', PARAM_ALPHANUM)) {
+        $cache = \cache::make('mod_crossduel', 'formtokens');
+        $key = 'u' . $USER->id . 'a' . $activity->id;
+        $expected = $cache->get($key);
+        if (!$expected || !hash_equals($expected, $submitted)) {
             return false;
         }
-        unset($SESSION->crossduelforms[$activity->id]);
-        return true;
+        return $cache->delete($key);
     }
 }

@@ -68,7 +68,7 @@ function crossduel_generate_draft_layout(array $entries): array {
     ];
 
     if (empty($entries)) {
-        $result['warnings'][] = 'No valid entries were supplied to the draft layout generator.';
+        $result['warnings'][] = get_string('layoutempty', 'crossduel');
         return $result;
     }
 
@@ -139,11 +139,11 @@ function crossduel_generate_draft_layout(array $entries): array {
     }
 
     if (!empty($result['skipped'])) {
-        $result['warnings'][] = count($result['skipped']) . ' word(s) could not be safely placed in this version-1 draft.';
+        $result['warnings'][] = get_string('layoutskipped', 'crossduel', count($result['skipped']));
     }
 
     if (count($result['placed']) < 2) {
-        $result['warnings'][] = 'Only a very small number of words could be placed. The teacher may need a friendlier word set.';
+        $result['warnings'][] = get_string('layoutsparse', 'crossduel');
     }
 
     return $result;
@@ -545,9 +545,7 @@ function crossduel_preview_save_approved_layout(stdClass $crossduel, array $layo
 
         if (!isset($lookup[$key])) {
             // Fail safely if we cannot match a placed word back to its source row.
-            throw new moodle_exception(
-                'Could not match a placed word back to its stored crossduel_word record: ' . $placed['normalized']
-            );
+            throw new moodle_exception('layoutmissing', 'crossduel');
         }
 
         $storedword = $lookup[$key];

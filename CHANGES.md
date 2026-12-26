@@ -1,3 +1,11 @@
+## 0.4.0 RC3 · 2026122601
+
+- Localise preview and error messages and format clue text once for display.
+- Serialise first writes for attempts, answers and presence.
+- Keep single-use form references in the Moodle session cache.
+- Declare messaging, correct the polling service and retire unused UI and AJAX registration.
+- Check language references in continuous integration.
+
 # Cross Duel 0.4.0 RC2
 
 Build 2026122600, 26 December 2026. Sandbox evaluation.

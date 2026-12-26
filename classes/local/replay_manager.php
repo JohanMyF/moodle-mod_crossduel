@@ -46,7 +46,7 @@ class replay_manager {
         $factory = \core\lock\lock_config::get_lock_factory('mod_crossduel_player');
         $lock = $factory->get_lock($id . '_' . $userid, 5);
         if (!$lock) {
-            throw new \moodle_exception('locktimeout');
+            throw new \moodle_exception('recordbusy', 'crossduel');
         }
         try {
             return $operation();

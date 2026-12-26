@@ -41,7 +41,7 @@ class invitation_policy {
      */
     public static function validate(stdClass $data): void {
         if (isset($data->invitescope) && !in_array((string)$data->invitescope, ['0', '1', '2'], true)) {
-            throw new \moodle_exception('invalidparameter');
+            throw new \moodle_exception('invalidsetting', 'crossduel');
         }
     }
 

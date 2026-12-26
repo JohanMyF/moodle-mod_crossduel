@@ -46,7 +46,7 @@ $PAGE->set_pagelayout('incourse');
 if (groups_get_activity_groupmode($cm) == SEPARATEGROUPS) {
     require_capability('moodle/site:accessallgroups', $context);
 }
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('releasegame', 0, PARAM_BOOL)) {
+if (data_submitted() && optional_param('releasegame', 0, PARAM_BOOL)) {
     require_sesskey();
     $gameid = required_param('gameid', PARAM_INT);
     $expected = required_param('expectedstatus', PARAM_ALPHA);

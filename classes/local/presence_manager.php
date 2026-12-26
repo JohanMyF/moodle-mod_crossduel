@@ -41,23 +41,28 @@ class presence_manager {
     public static function touch_presence(int $crossduelid, int $userid): void {
         global $DB;
 
-        $record = $DB->get_record('crossduel_presence', [
-            'crossduelid' => $crossduelid,
-            'userid' => $userid,
-        ], '*', IGNORE_MISSING);
+        $lock = record_lock::acquire("presence:$crossduelid:$userid");
+        try {
+            $record = $DB->get_record('crossduel_presence', [
+                'crossduelid' => $crossduelid,
+                'userid' => $userid,
+            ], '*', IGNORE_MISSING);
 
-        if ($record) {
+            if ($record) {
+                $record->lastseen = time();
+                $DB->update_record('crossduel_presence', $record);
+                return;
+            }
+
+            $record = new stdClass();
+            $record->crossduelid = $crossduelid;
+            $record->userid = $userid;
             $record->lastseen = time();
-            $DB->update_record('crossduel_presence', $record);
-            return;
+
+            $DB->insert_record('crossduel_presence', $record);
+        } finally {
+            $lock->release();
         }
-
-        $record = new stdClass();
-        $record->crossduelid = $crossduelid;
-        $record->userid = $userid;
-        $record->lastseen = time();
-
-        $DB->insert_record('crossduel_presence', $record);
     }
 
     /**

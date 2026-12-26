@@ -1,6 +1,6 @@
 # Cross Duel (mod_crossduel)
 
-**0.4.0 RC2 · Build 2026122600 · Sandbox evaluation**
+**0.4.0 RC3 · Build 2026122601 · Sandbox evaluation**
 
 Cross Duel helps learners practise recalling vocabulary and concepts. They can solve a crossword alone or work in pairs. One partner solves Across clues and the other solves Down clues. Each correct answer reveals letters that can help with the next clue.
 

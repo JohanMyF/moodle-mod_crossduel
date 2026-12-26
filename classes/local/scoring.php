@@ -52,7 +52,7 @@ class scoring {
     public static function settings(stdClass $data): void {
         foreach (['allowreplay', 'useaverage'] as $field) {
             if (isset($data->$field) && !in_array((string)$data->$field, ['0', '1'], true)) {
-                throw new \moodle_exception('invalidparameter');
+                throw new \moodle_exception('invalidsetting', 'crossduel');
             }
         }
         if (isset($data->wordpenalty)) {

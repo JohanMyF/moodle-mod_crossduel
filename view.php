@@ -83,7 +83,7 @@ $completion = new completion_info($course);
     $multiplayerok = false;
     $currentmultiplayergame = multiplayer_manager::get_user_current_game((int)$crossduel->id, (int)$USER->id);
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (data_submitted()) {
         if (optional_param('replayattempt', 0, PARAM_INT)) {
             require_sesskey();
             $started = replay_manager::restart(
@@ -300,7 +300,7 @@ $completion = new completion_info($course);
         $availablepartners = presence_manager::get_available_multiplayer_partners($crossduel, $course, $context, (int)$USER->id);
     }
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('submitmultiplayeranswer', '', PARAM_TEXT) !== '') {
+    if (data_submitted() && optional_param('submitmultiplayeranswer', '', PARAM_TEXT) !== '') {
         require_sesskey();
 
         $currentmultiplayergame = multiplayer_manager::get_user_current_game((int)$crossduel->id, (int)$USER->id);
@@ -382,7 +382,8 @@ $completion = new completion_info($course);
 
         $correct = answer_manager::is_correct($submittedanswer, $targetrow);
 
-        if (!answer_feedback::consume($crossduel)) {
+        $submittedtoken = optional_param('formtoken', '', PARAM_ALPHANUM);
+        if (!answer_feedback::consume($crossduel, $submittedtoken)) {
             redirect($crossduelviewurl, get_string('staleanswer', 'crossduel'));
         }
         $move = static function (stdClass $fresh) use (
@@ -453,7 +454,7 @@ $completion = new completion_info($course);
         if (!empty($layoutrows)) {
             $attempt = attempt_manager::get_or_create_attempt((int)$crossduel->id, (int)$USER->id);
 
-            if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('submitanswer', '', PARAM_TEXT) !== '') {
+            if (data_submitted() && optional_param('submitanswer', '', PARAM_TEXT) !== '') {
                 require_sesskey();
 
                 if ($currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed'], true)) {
@@ -480,7 +481,8 @@ $completion = new completion_info($course);
                     );
                 } else {
                     $solved = attempt_manager::get_solved_word_ids((int)$attempt->id);
-                    if (isset($solved[$submittedwordid]) || !answer_feedback::consume($crossduel)) {
+                    $submittedtoken = optional_param('formtoken', '', PARAM_ALPHANUM);
+                    if (isset($solved[$submittedwordid]) || !answer_feedback::consume($crossduel, $submittedtoken)) {
                         redirect($crossduelviewurl, get_string('staleanswer', 'crossduel'));
                     }
                     $correct = answer_manager::is_correct($submittedanswer, $targetrow);
@@ -567,7 +569,8 @@ $completion = new completion_info($course);
         $directionlabel = get_string($row->direction === 'H' ? 'across' : 'down', 'crossduel');
         $option = [
             'wordid' => (int)$row->wordid,
-            'label' => $row->cluenumber . ' ' . $directionlabel . ' - ' . $row->cluetext,
+            'label' => $row->cluenumber . ' ' . $directionlabel . ' - ' .
+                \mod_crossduel\local\clue_display::plain($row->cluetext, $context),
         ];
         $singleplayeroptions[] = $option;
         if (multiplayer_manager::word_allowed($row, $userdirection)) {
@@ -870,7 +873,7 @@ $completion = new completion_info($course);
 
         $acrossclues[] = [
         'cluenumber' => (int)$clue['cluenumber'],
-        'clue' => s($clue['clue']),
+        'clue' => \mod_crossduel\local\clue_display::plain($clue['clue'], $context),
         'tickhtml' => $issolved ? html_writer::tag('span', '✓', ['class' => 'crossduel-tick']) : '',
         'meta' => get_string('answerlengthstatus', 'crossduel', [
             'length' => answer_manager::enumeration($clue['word']),
@@ -886,7 +889,7 @@ $completion = new completion_info($course);
 
         $downclues[] = [
         'cluenumber' => (int)$clue['cluenumber'],
-        'clue' => s($clue['clue']),
+        'clue' => \mod_crossduel\local\clue_display::plain($clue['clue'], $context),
         'tickhtml' => $issolved ? html_writer::tag('span', '✓', ['class' => 'crossduel-tick']) : '',
         'meta' => get_string('answerlengthstatus', 'crossduel', [
             'length' => answer_manager::enumeration($clue['word']),

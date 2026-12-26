@@ -126,7 +126,7 @@ class restore_crossduel_structure_step extends restore_activity_structure_step {
     private function crossduel_reference(string $type, int $oldid): int {
         $newid = $this->get_mappingid($type, $oldid);
         if (!$newid) {
-            throw new restore_step_exception('crossduel_missing_mapping', $type);
+            throw new \moodle_exception('restoremapping', 'crossduel', '', $type);
         }
         return (int)$newid;
     }
@@ -179,7 +179,7 @@ class restore_crossduel_structure_step extends restore_activity_structure_step {
 
         $solved = json_decode($record->solvedwordsjson ?: '[]', true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($solved)) {
-            throw new restore_step_exception('crossduel_invalid_solved_words');
+            throw new \moodle_exception('restoresolved', 'crossduel');
         }
         $mapped = [];
         foreach ($solved as $wordid) {

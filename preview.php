@@ -172,14 +172,14 @@ if (empty($layoutresult['placed'])) {
 } else {
     $table = new html_table();
     $table->head = [
-        'Line',
-        'Word',
-        'Normalized',
-        'Direction',
-        'Start row',
-        'Start col',
-        'Length',
-        'Clue',
+        get_string('columnline', 'crossduel'),
+        get_string('columnword', 'crossduel'),
+        get_string('columnnormalized', 'crossduel'),
+        get_string('columndirection', 'crossduel'),
+        get_string('columnstartrow', 'crossduel'),
+        get_string('columnstartcol', 'crossduel'),
+        get_string('columnlength', 'crossduel'),
+        get_string('columnclue', 'crossduel'),
     ];
     $table->attributes['class'] = 'generaltable';
 
@@ -198,7 +198,7 @@ if (empty($layoutresult['placed'])) {
             $placed['startrow'],
             $placed['startcol'],
             $placed['length'],
-            s($placed['clue']),
+            s(\mod_crossduel\local\clue_display::plain($placed['clue'], $context)),
         ];
     }
 
@@ -219,12 +219,12 @@ if (empty($layoutresult['skipped'])) {
 } else {
     $table = new html_table();
     $table->head = [
-        'Line',
-        'Word',
-        'Normalized',
-        'Length',
-        'Clue',
-        'Status',
+        get_string('columnline', 'crossduel'),
+        get_string('columnword', 'crossduel'),
+        get_string('columnnormalized', 'crossduel'),
+        get_string('columnlength', 'crossduel'),
+        get_string('columnclue', 'crossduel'),
+        get_string('columnstatus', 'crossduel'),
     ];
     $table->attributes['class'] = 'generaltable';
 
@@ -236,7 +236,7 @@ if (empty($layoutresult['skipped'])) {
             s($skipped['word']),
             s($skipped['normalized']),
             $skipped['length'],
-            s($skipped['clue']),
+            s(\mod_crossduel\local\clue_display::plain($skipped['clue'], $context)),
             html_writer::tag('span', get_string('skipped', 'crossduel'), ['class' => 'crossduel-skipped-pill']),
         ];
     }
