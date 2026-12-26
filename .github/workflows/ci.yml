@@ -2,7 +2,7 @@ name: CrossDuel baseline
 
 on:
   push:
-    branches: [qa-0.3, main]
+    branches: ['qa-*', main]
   workflow_dispatch:
 
 permissions:
@@ -35,6 +35,45 @@ jobs:
           path: plugin
           persist-credentials: false
 
+      - name: Verify language references, request handling and retired files
+        working-directory: plugin
+        run: |
+          set -euo pipefail
+          mkdir -p ../evidence
+          python3 - <<'PY' 2>&1 | tee ../evidence/language-check.txt
+          from pathlib import Path
+          import re
+          lang = Path('lang/en/crossduel.php').read_text()
+          keys = re.findall(r"^\$string\['([^']+)'\]\s*=", lang, re.M)
+          if len(keys) != len(set(keys)):
+              raise SystemExit('Duplicate English language identifier')
+          required = set("""cachedef_formtokens privacy:metadata:core_message messageprovider:invitation
+          ongoinggame pendingoffer invalidwordformat nowords toomanywords revealpercentvalidation
+          passpercentagevalidation across down replaystarted replaydenied scopesent scopenoticefailed
+          scopewide available_learners ownloss bothloss mp_turn_yes mp_turn_no""".split())
+          for path in Path('.').rglob('*.php'):
+              source = path.read_text()
+              required.update(re.findall(r"""(?:get_string|lang_string|moodle_exception)\s*\(\s*['"]([^'"]+)['"]\s*,\s*['"](?:mod_)?crossduel['"]""", source))
+              for args in re.findall(r'new\s+\\?moodle_exception\s*\((.*?)\);', source, re.S):
+                  if not re.match(r"\s*'[\w:]+'\s*,\s*'(mod_)?crossduel'", args):
+                      raise SystemExit(f'Check exception language component in {path}: {args}')
+              if re.search(r'\$_?SESSION\b|\$_SERVER\s*\[.REQUEST_METHOD.', source):
+                  raise SystemExit(f'Direct session or request access in {path}')
+          for path in Path('templates').glob('*.mustache'):
+              required.update(re.findall(r'{{#str}}\s*([\w:]+)\s*,\s*(?:mod_)?crossduel\b', path.read_text()))
+          missing = required.difference(keys)
+          if missing:
+              raise SystemExit('Missing English keys: ' + ', '.join(sorted(missing)))
+          print(len(keys), 'English strings.', len(required), 'distinct required keys verified.')
+          for file in ['ajax/invite.php','ajax/poll.php','ajax/respond.php','ajax/submitmove.php',
+                       'templates/answer_panels.mustache','templates/hero_panel.mustache',
+                       'amd/src/ui.js','amd/build/ui.min.js','amd/build/ui.min.js.map']:
+              if Path(file).exists():
+                  raise SystemExit('Retired file still present: ' + file)
+          print('Retired files absent. Session and request checks passed.')
+          PY
+          cat ../evidence/language-check.txt >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set up PHP 8.3
         uses: shivammathur/setup-php@v2
         with:
@@ -42,6 +81,79 @@ jobs:
           extensions: curl, dom, gd, iconv, intl, json, mbstring, pdo, pdo_mysql, mysqli, simplexml, soap, sodium, xml, xmlreader, xmlwriter, zip, exif
           ini-values: max_input_vars=5000, opcache.enable_cli=1, opcache.jit=disable
           coverage: none
+
+      - name: Parse all PHP files before installing Moodle
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          find plugin -name '*.php' -type f -print0 | xargs -0 -n1 php -l | tee evidence/lint.txt
+
+      - name: Simulate visibility, network failures, idle tabs and end of game
+        working-directory: plugin
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const vm = require('node:vm');
+          const fs = require('node:fs');
+          for (const file of ['amd/src/poller.js', 'amd/build/poller.min.js']) {
+              let now = 1, waits = 0, reloads = 0, requests = 0, callback, reply, failed;
+              const events = {};
+              const document = {hidden: false, addEventListener: (k, f) => events[k] = f};
+              const window = {
+                  setTimeout(f, ms) { assert.equal(callback, undefined); callback = f; waits = ms; return 1; },
+                  clearTimeout() { callback = undefined; },
+                  location: {reload() { reloads++; }}
+              };
+              const ajax = {call() {
+                  requests++;
+                  return [{
+                      done(f) { if (!failed) f(reply); return this; },
+                      fail(f) { if (failed) f({errorcode: failed}); return this; },
+                      always(f) { f(); }
+                  }];
+              }};
+              let mod;
+              vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
+                  document, window, Date: {now: () => now},
+                  define(...args) { mod = args.pop()(ajax, {error() {}}); }
+              });
+              const tick = () => { const f = callback; callback = undefined; now += waits; f(); };
+              reply = {gameid: 1, status: 'active', hasgame: 1};
+              mod.init(9, reply);
+              tick();
+              assert.equal(requests, 1);
+              assert.equal(reloads, 0);
+              document.hidden = true;
+              events.visibilitychange();
+              assert.equal(callback, undefined);
+              document.hidden = false;
+              events.visibilitychange();
+              failed = 'temporary';
+              tick();
+              assert.equal(waits, 6000);
+              failed = null;
+              tick();
+              assert.equal(waits, 3000);
+              now += 61000;
+              tick();
+              assert.equal(waits, 15000);
+              now += 600000;
+              tick();
+              assert.equal(callback, undefined);
+              events.keydown();
+              reply = {hasgame: 0};
+              tick();
+              assert.equal(reloads, 1);
+              assert.equal(callback, undefined);
+              mod.init(9, {});
+              failed = 'invalidsesskey';
+              tick();
+              assert.equal(callback, undefined);
+              events.pointerdown();
+              assert.equal(callback, undefined);
+              console.log('PASS', file, 'visibility, idle, backoff, cancellation, login expiry');
+          }
+          NODE
 
       - name: Initialise Moodle Plugin CI
         run: |
@@ -62,18 +174,74 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: moodle-plugin-ci phplint
 
-      - name: 2. PHP Mess Detector (Advisory)
+      - name: 2. PHP Mess Detector and bad code report
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        continue-on-error: true
-        run: moodle-plugin-ci phpmd
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          status=0
+          moodle-plugin-ci phpmd 2>&1 | tee evidence/mess-detector.txt || status=$?
+          {
+            echo '### PHP Mess Detector'
+            echo '~~~~'
+            tail -100 evidence/mess-detector.txt
+            echo '~~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if grep -Eiq '(^|[^[:digit:]])[1-9][[:digit:]]*[[:space:]]+(VIOLATIONS?|ERRORS?)|[[:digit:]]+[[:space:]]+VIOLATION([[:space:]]|$)' evidence/mess-detector.txt; then
+            echo "::error::PHP Mess Detector reported findings. See the job summary."
+            exit 1
+          fi
+          if [ "$status" -eq 0 ]; then echo PASS > evidence/phpmd.status; fi
+          exit "$status"
+
+      - name: Check NPath and cyclomatic complexity independently
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          detector="$PWD/ci/vendor/bin/phpmd"
+          if [ ! -x "$detector" ]; then
+            mkdir -p "$RUNNER_TEMP/checker"
+            composer require --no-interaction --working-dir="$RUNNER_TEMP/checker" --no-plugins --no-scripts 'phpmd/phpmd:^2.15'
+            detector="$RUNNER_TEMP/checker/vendor/bin/phpmd"
+          fi
+          cat > "$RUNNER_TEMP/limits.xml" <<'XML'
+          <?xml version="1.0"?>
+          <ruleset name="CrossDuel" xmlns="http://pmd.sf.net/ruleset/1.0.0">
+            <description>Check production methods and functions</description>
+            <rule ref="rulesets/codesize.xml/CyclomaticComplexity">
+              <properties><property name="reportLevel" value="10"/></properties>
+            </rule>
+            <rule ref="rulesets/codesize.xml/NPathComplexity">
+              <properties><property name="minimum" value="200"/></properties>
+            </rule>
+          </ruleset>
+          XML
+          status=0
+          "$detector" moodle/public/mod/crossduel text "$RUNNER_TEMP/limits.xml" --exclude '*/tests/*' --suffixes php \
+            2>&1 | tee evidence/complexity.txt || status=$?
+          echo '### Complexity check (cyclomatic 10+, NPath 200+)' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" != 0 ]; then
+            cat evidence/complexity.txt >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
+          echo PASS > evidence/complexity.status
+          echo 'Passed' >> "$GITHUB_STEP_SUMMARY"
 
       - name: 3. Moodle Code Checker
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: moodle-plugin-ci phpcs --max-warnings 0
+        run: |
+          set -eo pipefail
+          moodle-plugin-ci phpcs --max-warnings 0 2>&1 | tee evidence/codechecker.txt
+          echo PASS > evidence/codechecker.status
 
       - name: 4. Moodle PHPDoc Checker
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: moodle-plugin-ci phpdoc --max-warnings 0
+        run: |
+          set -eo pipefail
+          moodle-plugin-ci phpdoc --max-warnings 0 2>&1 | tee evidence/phpdoc.txt
+          echo PASS > evidence/phpdoc.status
 
       - name: 5. Validate Plugin
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -89,7 +257,10 @@ jobs:
 
       - name: 8. Grunt - JavaScript and CSS
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: moodle-plugin-ci grunt --max-lint-warnings 0
+        run: |
+          set -eo pipefail
+          moodle-plugin-ci grunt --max-lint-warnings 0 2>&1 | tee evidence/grunt.txt
+          echo PASS > evidence/grunt.status
         
       - name: 9. Rebuild and collect JavaScript files
         id: collect
@@ -161,6 +332,26 @@ jobs:
             --fail-on-empty-test-suite --display-notices --display-warnings \
             --log-junit ../evidence/results.xml --testdox 2>&1 | tee ../evidence/tests.txt
           exit "${PIPESTATUS[0]}"
+      - name: Verify actual PHPUnit execution and show missing coverage
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          python3 - <<'PYTHON'
+          import os, pathlib, re, xml.etree.ElementTree as ET
+          base = pathlib.Path('moodle/public/mod/crossduel/tests')
+          expected = set()
+          for path in base.glob('*_test.php'):
+              expected.update(re.findall(r'public function (test_\w+)\(',path.read_text()))
+          cases = ET.parse('evidence/results.xml').findall('.//testcase')
+          executed = {c.get('name','').split(' ')[0] for c in cases if c.find('skipped') is None}
+          missing = expected - executed
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+              print('### CrossDuel PHPUnit',file=f)
+              print(len(cases),'cases reported.',len(expected - missing),'of',len(expected),'distinct method names executed.',file=f)
+              print('Missing or skipped', sorted(missing), file=f)
+          if len(expected)<85 or len(cases)<85 or missing or any(c.find('skipped') is not None for c in cases):
+              raise SystemExit('Check missing or skipped tests: ' + str(sorted(missing)))
+          PYTHON
+
       - name: Archive diagnostic files
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         uses: actions/upload-artifact@v7

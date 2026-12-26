@@ -40,25 +40,33 @@ class attempt_manager {
     public static function get_or_create_attempt(int $crossduelid, int $userid): stdClass {
         global $DB;
 
-        $attempt = $DB->get_record('crossduel_attempt', [
-            'crossduelid' => $crossduelid,
-            'userid' => $userid,
-        ], '*', IGNORE_MISSING);
+        $lock = record_lock::acquire("attempt:$crossduelid:$userid");
+        try {
+            $attempt = $DB->get_record('crossduel_attempt', [
+                'crossduelid' => $crossduelid,
+                'historyslot' => 0,
+                'userid' => $userid,
+            ], '*', IGNORE_MISSING);
 
-        if ($attempt) {
+            if ($attempt) {
+                return $attempt;
+            }
+
+            $attempt = new stdClass();
+            $attempt->crossduelid = $crossduelid;
+            $attempt->userid = $userid;
+            $attempt->historyslot = 0;
+            $attempt->solomark = 0;
+            $attempt->status = 'inprogress';
+            $attempt->timecreated = time();
+            $attempt->timemodified = time();
+
+            $attempt->id = $DB->insert_record('crossduel_attempt', $attempt);
+
             return $attempt;
+        } finally {
+            $lock->release();
         }
-
-        $attempt = new stdClass();
-        $attempt->crossduelid = $crossduelid;
-        $attempt->userid = $userid;
-        $attempt->status = 'inprogress';
-        $attempt->timecreated = time();
-        $attempt->timemodified = time();
-
-        $attempt->id = $DB->insert_record('crossduel_attempt', $attempt);
-
-        return $attempt;
     }
 
     /**
@@ -96,31 +104,41 @@ class attempt_manager {
     public static function store_attempt_word(int $attemptid, int $wordid, string $useranswer, bool $correct): void {
         global $DB;
 
-        $record = $DB->get_record('crossduel_attempt_word', [
-            'attemptid' => $attemptid,
-            'wordid' => $wordid,
-        ], '*', IGNORE_MISSING);
+        $lock = record_lock::acquire("answer:$attemptid:$wordid");
+        try {
+            $record = $DB->get_record('crossduel_attempt_word', [
+                'attemptid' => $attemptid,
+                'wordid' => $wordid,
+            ], '*', IGNORE_MISSING);
 
-        if ($record) {
+            if ($record) {
+                if ($record->issolved) {
+                    return;
+                }
+                $record->wrongcount += (int)!$correct;
+                $record->useranswer = $useranswer;
+                $record->timeanswered = time();
+
+                if ($correct) {
+                    $record->issolved = 1;
+                }
+
+                $DB->update_record('crossduel_attempt_word', $record);
+                return;
+            }
+
+            $record = new stdClass();
+            $record->attemptid = $attemptid;
+            $record->wordid = $wordid;
+            $record->wrongcount = (int)!$correct;
+            $record->issolved = $correct ? 1 : 0;
             $record->useranswer = $useranswer;
             $record->timeanswered = time();
 
-            if ($correct) {
-                $record->issolved = 1;
-            }
-
-            $DB->update_record('crossduel_attempt_word', $record);
-            return;
+            $DB->insert_record('crossduel_attempt_word', $record);
+        } finally {
+            $lock->release();
         }
-
-        $record = new stdClass();
-        $record->attemptid = $attemptid;
-        $record->wordid = $wordid;
-        $record->issolved = $correct ? 1 : 0;
-        $record->useranswer = $useranswer;
-        $record->timeanswered = time();
-
-        $DB->insert_record('crossduel_attempt_word', $record);
     }
 
     /**
@@ -142,7 +160,7 @@ class attempt_manager {
 
         $allsolved = true;
 
-        foreach ($requiredwordids as $wordid => $unused) {
+        foreach (array_keys($requiredwordids) as $wordid) {
             if (!isset($solvedwordids[$wordid])) {
                 $allsolved = false;
                 break;

@@ -77,17 +77,17 @@
 
     {{#showform}}
         <form method="post" action="{{actionurl}}" class="crossduel-answer-form">
+            <input type="hidden" name="displayedgame" value="{{gameid}}">
             <input type="hidden" name="sesskey" value="{{sesskey}}">
+            <input type="hidden" name="formtoken" value="{{formtoken}}">
 
             <label for="wordid">
                 {{#str}} chooseyourclue, crossduel {{/str}}
             </label>
 
-            <select name="wordid" id="wordid">
+            <select name="wordid" id="wordid" required>
                 {{#clueselectoptions}}
-                    <option value="{{wordid}}"
-                        {{#selected}}selected{{/selected}}
-                        {{#disabled}}disabled{{/disabled}}>
+                    <option value="{{wordid}}">
                         {{label}}
                     </option>
                 {{/clueselectoptions}}

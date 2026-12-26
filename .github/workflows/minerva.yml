@@ -1,12 +1,17 @@
 name: CrossDuel endurance - Professor Minerva
 on:
   push:
-    branches: [qa-0.3]
+    branches: ['qa-*']
     paths:
       - '.github/workflows/minerva.yml'
-      - '**/*.php'
-      - 'CHANGELOG.md'
-      - 'db/install.xml'
+      - 'CHANGES.md'
+      - 'db/**'
+      - 'backup/**'
+      - 'lib.php'
+      - 'locallib.php'
+      - 'mod_form.php'
+      - 'classes/**'
+      - 'ajax/**'
   workflow_dispatch:
 
 permissions:

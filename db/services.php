@@ -26,22 +26,12 @@ defined('MOODLE_INTERNAL') || die();
 
 $functions = [
 
-    'mod_crossduel_get_lobby_state' => [
-        'classname'   => 'mod_crossduel\external\get_lobby_state',
-        'methodname'  => 'execute',
-        'classpath'   => '',
-        'description' => 'Return multiplayer lobby polling state',
-        'type'        => 'read',
-        'ajax'        => true,
-        'capabilities' => 'mod/crossduel:play',
-    ],
-
     'mod_crossduel_get_game_state' => [
         'classname'   => 'mod_crossduel\external\get_game_state',
         'methodname'  => 'execute',
         'classpath'   => '',
         'description' => 'Return active multiplayer game polling state',
-        'type'        => 'read',
+        'type'        => 'write',
         'ajax'        => true,
         'capabilities' => 'mod/crossduel:play',
     ],

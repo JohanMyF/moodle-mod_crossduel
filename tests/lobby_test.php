@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Lobby eligibility and scaling checks.
+ * Check lobby availability and competing invitations.
  *
  * @package    mod_crossduel
  * @copyright  2026 Johan Venter
@@ -30,52 +30,17 @@ use mod_crossduel\local\presence_manager;
 
 defined('MOODLE_INTERNAL') || die();
 
-global $CFG;
-require_once($CFG->dirroot . '/mod/crossduel/lib.php');
-require_once($CFG->dirroot . '/mod/crossduel/locallib.php');
+require_once(__DIR__ . '/fixtures/lobby_base.php');
 
 /**
- * Verify which learners are available and how the query count grows.
+ * Check lobby availability and competing invitations.
  *
  * @package    mod_crossduel
  * @copyright  2026 Johan Venter
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 #[\PHPUnit\Framework\Attributes\CoversNothing]
-final class lobby_test extends \advanced_testcase {
-    /**
-     * Prepare a two-word board and the requested number of possible partners.
-     *
-     * @param int $count Number of partners.
-     * @return array Activity, course, context, caller and partner ids.
-     */
-    private function prepare_lobby(int $count): array {
-        global $DB;
-        $this->resetAfterTest();
-        $this->setAdminUser();
-        $gen = $this->getDataGenerator();
-        $course = $gen->create_course();
-        $module = $gen->create_module('crossduel', [
-            'course' => $course->id,
-            'name' => 'Lobby',
-            'wordlist' => "CAT|Pet\nCAR|Vehicle",
-            'grade' => 80,
-            'passpercentage' => 50,
-        ]);
-        $activity = $DB->get_record('crossduel', ['id' => $module->id], '*', MUST_EXIST);
-        $entries = crossduel_preview_parse_wordlist($activity->wordlist);
-        crossduel_preview_save_approved_layout($activity, crossduel_generate_draft_layout($entries));
-        $ids = [];
-        for ($i = 0; $i <= $count; $i++) {
-            $id = (int)$gen->create_user()->id;
-            $gen->enrol_user($id, $course->id, 'student');
-            presence_manager::touch_presence($activity->id, $id);
-            $ids[] = $id;
-        }
-        $caller = array_shift($ids);
-        return [$activity, $course, \context_module::instance($module->cmid), $caller, $ids];
-    }
-
+final class lobby_test extends lobby_base {
     /**
      * Exclude both partners while invited or playing, and restore them on decline.
      */

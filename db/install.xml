@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/crossduel/db" VERSION="2026121701" COMMENT="XMLDB file for mod_crossduel"
+<XMLDB PATH="mod/crossduel/db" VERSION="2026122502" COMMENT="XMLDB file for mod_crossduel"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -19,6 +19,11 @@
                 <FIELD NAME="passpercentage" TYPE="number" LENGTH="5" DECIMALS="2" NOTNULL="true" DEFAULT="60.00" COMMENT="Passing percentage required for success"/>
                 <FIELD NAME="grade" TYPE="number" LENGTH="10" DECIMALS="2" NOTNULL="true" DEFAULT="100.00" COMMENT="Maximum grade for the activity"/>
 
+                <FIELD NAME="wordpenalty" TYPE="number" LENGTH="5" DECIMALS="4" NOTNULL="true" DEFAULT="0" COMMENT="Fraction lost for each wrong guess on a word"/>
+                <FIELD NAME="sharedpenalty" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Apply lost marks to both partners"/>
+                <FIELD NAME="allowreplay" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Allow new attempts after completion"/>
+                <FIELD NAME="useaverage" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Average completed scores instead of using the highest"/>
+                <FIELD NAME="invitescope" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Invitation range: activity, section or course"/>
                 <FIELD NAME="layoutapproved" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Whether a puzzle layout has been previewed and approved"/>
                 <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Time created"/>
                 <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Time modified"/>
@@ -95,6 +100,8 @@
                 <FIELD NAME="playerascore" TYPE="number" LENGTH="10" DECIMALS="2" NOTNULL="true" DEFAULT="0.00" COMMENT="Score for Player A"/>
                 <FIELD NAME="playerbscore" TYPE="number" LENGTH="10" DECIMALS="2" NOTNULL="true" DEFAULT="0.00" COMMENT="Score for Player B"/>
 
+                <FIELD NAME="lefta" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Player A has left this completed board"/>
+                <FIELD NAME="leftb" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Player B has left this completed board"/>
                 <FIELD NAME="lastmove" TYPE="text" NOTNULL="false" COMMENT="Readable summary of the most recent move"/>
                 <FIELD NAME="lastplayer" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="User id of learner who made the most recent move"/>
                 <FIELD NAME="lastmovetime" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Unix timestamp of most recent move"/>
@@ -140,11 +147,13 @@
             </INDEXES>
         </TABLE>
 
-        <TABLE NAME="crossduel_attempt" COMMENT="Stores one single-player attempt per user per Cross Duel activity">
+        <TABLE NAME="crossduel_attempt" COMMENT="Solo attempts, including retained history">
             <FIELDS>
                 <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" COMMENT="Primary key"/>
                 <FIELD NAME="crossduelid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Reference to crossduel activity instance"/>
                 <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="User attempting the puzzle"/>
+                <FIELD NAME="historyslot" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Zero for current, positive sequence for archived attempts"/>
+                <FIELD NAME="solomark" TYPE="number" LENGTH="10" DECIMALS="2" NOTNULL="true" DEFAULT="0" COMMENT="Completed solo board score"/>
                 <FIELD NAME="status" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="inprogress" COMMENT="Attempt status such as inprogress or completed"/>
                 <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Time created"/>
                 <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Time modified"/>
@@ -157,7 +166,7 @@
             <INDEXES>
                 <INDEX NAME="crossduelid_idx" UNIQUE="false" FIELDS="crossduelid"/>
                 <INDEX NAME="userid_idx" UNIQUE="false" FIELDS="userid"/>
-                <INDEX NAME="crossduel_user_idx" UNIQUE="true" FIELDS="crossduelid, userid"/>
+                <INDEX NAME="attemptslot_uix" UNIQUE="true" FIELDS="crossduelid, userid, historyslot"/>
             </INDEXES>
         </TABLE>
 
@@ -167,6 +176,7 @@
                 <FIELD NAME="attemptid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Reference to crossduel_attempt"/>
                 <FIELD NAME="wordid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Reference to crossduel_word"/>
                 <FIELD NAME="issolved" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Whether the word has been solved correctly"/>
+                <FIELD NAME="wrongcount" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Wrong solo guesses for this word"/>
                 <FIELD NAME="useranswer" TYPE="text" NOTNULL="false" COMMENT="Most recent answer submitted by the user for this word"/>
                 <FIELD NAME="timeanswered" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" COMMENT="Time of the most recent answer submission"/>
             </FIELDS>

@@ -1,15 +1,15 @@
 name: CrossDuel live multiplayer - 20 clues
 on:
   push:
-    branches: [qa-0.3]
+    branches: ['qa-*']
     paths:
-      - 'version.php'
       - '.github/workflows/live-browsers.yml'
+      - 'CHANGES.md'
+      - '**/*.php'
       - 'amd/**'
       - 'templates/**'
       - 'styles.css'
-      - 'view.php'
-      - 'classes/external/**'
+      - 'db/**'
   workflow_dispatch:
 
 permissions:
@@ -112,7 +112,7 @@ jobs:
           if (!$learnerpass) {
               throw new RuntimeException('Missing temporary learner password.');
           }
-          foreach (['charlie' => 'Learner', 'johnny' => 'Learner'] as $name => $surname) {
+          foreach (['charlie' => 'Learner', 'johnny' => 'Learner', 'alex' => 'Teacher'] as $name => $surname) {
               $id = user_create_user((object)[
                   'username' => $name, 'firstname' => ucfirst($name), 'lastname' => $surname,
                   'email' => $name . '@example.com', 'confirmed' => 1, 'auth' => 'manual',
@@ -131,16 +131,32 @@ jobs:
                   }
               }
               echo "Verified synthetic account for $name.\n";
-              $manual->enrol_user($instance, $id, $role);
+              $assigned = $name === 'alex' ? $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST) : $role;
+              $manual->enrol_user($instance, $id, $assigned);
               set_user_preference('drawer-open-index', 0, $id);
           }
-          $cm = add_moduleinfo((object)[
+          $settings = (object)[
               'course' => $course->id, 'modulename' => 'crossduel',
               'module' => $DB->get_field('modules', 'id', ['name' => 'crossduel'], MUST_EXIST),
               'section' => 0, 'visible' => 1, 'groupmode' => 0, 'groupingid' => 0,
               'name' => 'Animal crossword - 20 clues', 'intro' => 'Take turns.', 'introformat' => FORMAT_HTML,
               'wordlist' => "EAGLE|Bird of prey with a hooked beak and powerful talons\nWHALE|Marine mammal that breathes through a blowhole\nGECKO|Small lizard known for climbing smooth walls\nOTTER|Playful aquatic mammal that often eats shellfish\nRAVEN|Large black bird associated with a poem by Edgar Allan Poe\nBISON|Shaggy wild cattle of the North American plains\nKOALA|Australian marsupial that feeds mainly on eucalyptus leaves\nHORSE|Hoofed animal ridden by a jockey\nGOOSE|Waterbird whose young are called goslings\nHYENA|African carnivore with powerful jaws and a distinctive laughing call\nCAMEL|Desert mammal that stores fat in its humps\nSNAKE|Legless reptile with a forked tongue\nLAMB|Young sheep\nKIWI|Flightless New Zealand bird with nostrils near the tip of its bill\nFOAL|Young member of the horse family\nCRAB|Ten-legged crustacean famous for walking sideways\nMINK|Semi-aquatic relative of the weasel prized for its fur\nWOLF|Wild canine that hunts in packs and howls\nCARP|Freshwater fish whose ornamental varieties include koi\nLYNX|Wild cat with tufted ears and a short tail", 'grade' => 80, 'passpercentage' => 75, 'revealpercent' => 10,
-          ], $course);
+          ];
+          if ((int)get_config('mod_crossduel', 'version') >= 2026122501) {
+              $settings->allowreplay = 1;
+              file_put_contents('replay-enabled.txt', '1');
+          }
+          $cm = add_moduleinfo(clone $settings, $course);
+          unset($settings->allowreplay);
+          $settings->name = 'Second crossword for the teacher';
+          $scoring = (int)get_config('mod_crossduel', 'version') >= 2026122402;
+          if ($scoring) {
+              $settings->wordpenalty = 0.25;
+              $settings->sharedpenalty = 1;
+              file_put_contents('scoring-enabled.txt', '1');
+          }
+          $second = add_moduleinfo(clone $settings, $course);
+          file_put_contents('second.txt', (string)$second->coursemodule);
           require_once($CFG->dirroot . '/mod/crossduel/lib.php');
           require_once($CFG->dirroot . '/mod/crossduel/locallib.php');
           $activity = $DB->get_record('crossduel', ['id'=>$cm->instance], '*', MUST_EXIST);
@@ -150,6 +166,15 @@ jobs:
               throw new RuntimeException('The generator must place all 20 words.');
           }
           crossduel_preview_save_approved_layout($activity, $draft);
+          if ((int)get_config('mod_crossduel', 'version') >= 2026122502) {
+              $settings->name = 'Course invitation without prior presence';
+              $settings->invitescope = 2;
+              $third = add_moduleinfo(clone $settings, $course);
+              $wide = $DB->get_record('crossduel', ['id'=>$third->instance], '*', MUST_EXIST);
+              if ((int)$wide->invitescope !== 2) { throw new RuntimeException('Course scope was not saved'); }
+              crossduel_preview_save_approved_layout($wide, $draft);
+              file_put_contents('wide.txt', (string)$third->coursemodule);
+          }
           $rows = \mod_crossduel\local\puzzle_manager::get_approved_layout_rows($activity->id);
           $plan = [];
           foreach ($rows as $row) {
@@ -177,6 +202,21 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8090/login/index.php -o /dev/null
+          cat > rehearsal-check.php <<'PHP'
+          <?php
+          define('CLI_SCRIPT', true);
+          require __DIR__.'/moodle/public/config.php';
+          $cm = get_coursemodule_from_id('crossduel',(int)file_get_contents('second.txt'),0,false,MUST_EXIST);
+          foreach (['crossduel_attempt','crossduel_presence','crossduel_game'] as $table) {
+              if ($DB->record_exists($table,['crossduelid'=>$cm->instance])) {
+                  throw new RuntimeException("Teacher test created a record in $table");
+              }
+          }
+          $item = $DB->get_field('grade_items','id',['itemmodule'=>'crossduel','iteminstance'=>$cm->instance,'itemnumber'=>0],MUST_EXIST);
+          if ($DB->record_exists_select('grade_grades','itemid = ? AND (rawgrade IS NOT NULL OR finalgrade IS NOT NULL)',[$item])) {
+              throw new RuntimeException('Teacher test created a grade');
+          }
+          PHP
           cat > live.cjs <<'JS'
           const {chromium, firefox} = require('playwright');
           const fs = require('node:fs');
@@ -189,6 +229,13 @@ jobs:
               console.log(message);
               fs.appendFileSync('evidence/run.txt', message + '\n');
           };
+          async function readyForPlay(page) {
+              await page.waitForFunction(() => typeof window.require === 'function' && !window.M?.util?.pending_js?.length);
+              await page.evaluate(() => new Promise((resolve,reject) => {
+                  const timer = setTimeout(() => reject(Error('Moodle modules did not finish loading')),15000);
+                  window.require(['jquery','mod_crossduel/poller'], () => { clearTimeout(timer); resolve(true); }, reject);
+              }));
+          }
           async function login(engine, username) {
               const browser = await engine.launch();
               engines.push(browser);
@@ -286,6 +333,14 @@ jobs:
               const control = page.locator('input[name="'+name+'"]').first();
               await control.waitFor({state:'attached',timeout:25000});
               await page.waitForTimeout(1500);
+              if (name === 'acceptinvite') {
+                  assert.ok(await control.isVisible(), 'Accept must be visible without expanding the invitation');
+                  assert.ok(await page.locator('input[name="declineinvite"]').first().isVisible());
+                  const notice = page.locator('.crossduel-multiplayer-card [role="status"]');
+                  assert.ok(await notice.isVisible());
+                  assert.match(await notice.innerText(), /Charlie/i);
+                  log('PASS incoming invitation and both actions visible without opening details');
+              }
               if (!await control.isVisible()) {
                   await page.locator('.crossduel-multiplayer-card .crossduel-toggle-link').first().click();
               }
@@ -361,11 +416,31 @@ jobs:
               const entry=plan[id];
               assert.equal(entry.direction,direction);
               assert.ok((await option.innerText()).includes(entry.clue),'Unexpected clue text');
+              assert.equal(await form.locator('option:disabled').count(),0,'Solved choices must stay out of the answer form');
+              assert.equal(await form.locator('select').inputValue(),id,'Unexpected default clue');
+              if (round===5 && direction==='H') {
+                  // Reproduce the missing field without changing the answer, session or game.
+                  await form.locator('input[name=useranswer]').fill(entry.word.toLowerCase());
+                  await form.evaluate(f=>f.addEventListener('formdata',event=>event.formData.delete('wordid'),{once:true}));
+                  const [request] = await Promise.all([
+                      page.waitForRequest(r=>r.method()==='POST' && r.url().includes('/mod/crossduel/view.php')),
+                      form.locator(submit).click()
+                  ]);
+                  const sent = new URLSearchParams(request.postData());
+                  assert.equal(sent.has('wordid'),false);
+                  assert.equal(sent.get('useranswer'),entry.word.toLowerCase());
+                  await page.getByText('No valid clue was received.',{exact:false}).first().waitFor({state:'visible'});
+                  await form.waitFor({state:'visible'});
+                  assert.equal(await form.locator('select').inputValue(),id);
+                  assert.equal(await options.count(),10-round);
+                  assert.equal(await form.locator('input[name=useranswer]').inputValue(),'');
+                  log('PASS missing wordid retained the turn and clue. Retrying in lowercase.');
+              }
               await form.locator('select').selectOption(id);
               if([0,4,9].includes(round)) await capture(page,label);
               const input = form.locator('input[name=useranswer]');
               await input.focus();
-              await page.keyboard.type(entry.word);
+              await page.keyboard.type(round===5 && direction==='H' ? entry.word.toLowerCase() : entry.word);
               await page.keyboard.press('Tab');
               assert.ok(await form.locator(submit).evaluate(el=>document.activeElement===el),'Tab did not reach Submit');
               await Promise.all([page.waitForRequest(req=>req.method()==='POST' && req.url().includes('/mod/crossduel/view.php')),
@@ -392,9 +467,118 @@ jobs:
                   }
                   for(const [name,page] of pages){
                       await page.locator('.crossduel-complete-card').first().waitFor({state:'visible',timeout:25000});
+                      const note = await page.locator('.crossduel-complete-card').first().innerText();
+                      assert.ok(note.includes('Your completed board remains available for review.'));
+                      assert.doesNotMatch(note, /below/i);
                       await capture(page,'23-completed-'+name);
                   }
                   log('PASS both browsers reached completion without manual refresh');
+                  if (fs.existsSync('replay-enabled.txt')) {
+                      const again = {name:'Start another attempt',exact:true};
+                      await readyForPlay(c);
+                      await c.getByRole('button',again).click();
+                      await c.locator('form.crossduel-answer-form select[name=wordid]').waitFor();
+                      assert.equal(await c.locator('form.crossduel-answer-form select[name=wordid] option').count(),20);
+                      await c.getByText(/Completed attempts: 1/).first().waitFor();
+                      await j.reload();
+                      await j.locator('.crossduel-complete-card').first().waitFor();
+                      await j.getByRole('button',again).waitFor();
+                      await capture(c,'24-new-attempt');
+                      await capture(j,'25-partner-completed');
+                      log('PASS new board with 20 clues and partner still completed');
+                  }
+                  // A second activity leaves the first board and its grades intact.
+                  const teacher = await login(chromium,'alex');
+                  teacher.on('pageerror',e=>faults.push('teacher '+e.message));
+                  const id = fs.readFileSync('second.txt','utf8').trim();
+                  const second = base + '/mod/crossduel/view.php?id=' + id;
+                  await teacher.goto(base + '/mod/crossduel/preview.php?id=' + id);
+                  await teacher.locator('input[name="testlayout"]').click();
+                  const trial = teacher.locator('#crossduel-test');
+                  await trial.waitFor({state:'visible'});
+                  const bird = trial.getByLabel(/Bird of prey with a hooked beak/);
+                  await bird.fill('owl');
+                  await trial.locator('button').click();
+                  await trial.getByText(/That answer is not correct yet/).waitFor();
+                  await bird.fill('eagle');
+                  await trial.locator('button').click();
+                  await trial.getByText('Correct',{exact:true}).waitFor();
+                  require('node:child_process').execFileSync('php',['rehearsal-check.php']);
+                  log('PASS teacher test accepted correction without attempts, games, presence or grades');
+                  await trial.getByText('Return to layout preview',{exact:true}).click();
+                  await teacher.locator('input[name="approvelayout"]').click();
+                  const refresh = '.crossduel-refresh-players';
+                  await teacher.locator(refresh).waitFor({state:'visible'});
+                  assert.equal(new URL(teacher.url()).pathname,'/mod/crossduel/view.php');
+                  assert.ok(await teacher.locator('.crossduel-details').evaluate(el=>el.open));
+                  assert.equal(await teacher.locator('input[name="inviteplayer"]').count(),0);
+                  await j.goto(second);
+                  await j.locator(refresh).waitFor({state:'visible'});
+                  if (fs.existsSync('scoring-enabled.txt')) {
+                      await j.getByText(/Penalties apply/).first().waitFor();
+                      const solo = j.locator('form').filter({has:j.locator('input[name="submitanswer"]')});
+                      const choice = solo.locator('select[name="wordid"]');
+                      const eagle = await choice.locator('option').filter({hasText:'Bird of prey'}).getAttribute('value');
+                      for (const [guess,feedback] of [['owl',/This guess cost 1[.,]00 marks/],['eagle',/You earned 3[.,]00 of 4[.,]00/]]) {
+                          await readyForPlay(j);
+                          await choice.selectOption(eagle);
+                          await solo.locator('input[name="useranswer"]').fill(guess);
+                          await solo.locator('input[name="submitanswer"]').click();
+                          await j.getByText(feedback).first().waitFor();
+                      }
+                      log('PASS learner saw the penalty, a one-mark loss and three marks earned on correction');
+                  }
+                  await teacher.locator(refresh).click();
+                  const partner = '.crossduel-partner-row';
+                  await teacher.locator(partner).filter({hasText:'Johnny'}).waitFor({state:'visible'});
+                  await teacher.locator('.crossduel-details > summary').click();
+                  await readyForPlay(j);
+                  await j.locator(refresh).click();
+                  await readyForPlay(j);
+                  await j.locator(partner).filter({hasText:'Alex'}).locator('input[name="inviteplayer"]').click();
+                  const accept = teacher.locator('input[name="acceptinvite"]').first();
+                  await accept.waitFor({state:'visible',timeout:25000});
+                  assert.match(await teacher.locator('.crossduel-multiplayer-card [role="status"]').innerText(),/Johnny/i);
+                  assert.ok(await teacher.locator('input[name="declineinvite"]').first().isVisible());
+                  await teacher.screenshot({path:'evidence/teacher-invitation.png',fullPage:true});
+                  await readyForPlay(teacher);
+                  await accept.click();
+                  for (const player of [teacher,j]) {
+                      await player.locator('input[name="expectedstatus"][value="active"]').waitFor({state:'attached',timeout:25000});
+                  }
+                  log('PASS teacher approval, refresh players, automatic invitation and acceptance in a second activity');
+                  if (fs.existsSync('scoring-enabled.txt')) {
+                      await Promise.all([readyForPlay(j),readyForPlay(teacher)]);
+                      await j.locator(submit).waitFor({state:'visible'});
+                      await j.locator('input[name="useranswer"]:visible').fill('WRONG');
+                      await j.locator(submit).click();
+                      await j.getByText(/This guess cost 1[.,]00 marks/).first().waitFor();
+                      for (const p of [j,teacher]) {
+                          log('Checking shared maximum for '+(p===j?'Johnny':'Alex'));
+                          await p.getByText(/maximum possible score for this game is now 79[.,]00/).first().waitFor();
+                      }
+                      log('PASS shared penalty reduced both possible scores to 79 of 80');
+                  }
+                  if (fs.existsSync('wide.txt')) {
+                      const wide = base + '/mod/crossduel/view.php?id=' + fs.readFileSync('wide.txt','utf8').trim();
+                      await c.goto(wide + '&showplayers=1');
+                      const johnny = c.locator(partner).filter({hasText:'Johnny'});
+                      await johnny.waitFor({state:'visible'});
+                      assert.match(await johnny.innerText(), /No recent activity in this crossword/);
+                      await readyForPlay(c);
+                      await johnny.locator('input[name="inviteplayer"]').click();
+                      await c.locator('input[name="expectedstatus"][value="invited"]').waitFor({state:'attached'});
+                      await j.goto(wide);
+                      await j.locator('input[name="acceptinvite"]').first().waitFor({state:'visible'});
+                      assert.match(await j.locator('.crossduel-multiplayer-card [role="status"]').innerText(),/Charlie/i);
+                      await j.screenshot({path:'evidence/course-invitation.png',fullPage:true});
+                      await readyForPlay(j);
+                      await j.locator('input[name="acceptinvite"]').first().click();
+                      for (const player of [c,j]) {
+                          await player.locator('input[name="expectedstatus"][value="active"]').waitFor({state:'attached',timeout:25000});
+                      }
+                      log('PASS course invitation without prior activity presence, acceptance and automatic update');
+                  }
                   if(faults.length)throw Error('Browser errors: '+faults.join(' | '));
               } catch(e) {
                   log('FAIL '+e.message);
@@ -444,13 +628,57 @@ jobs:
                   $results['alternating'] = false;
               }
           }
+          $secondcm = get_coursemodule_from_id('crossduel', (int)file_get_contents('second.txt'), 0, false, MUST_EXIST);
+          if ((int)get_config('mod_crossduel', 'version') >= 2026122402) {
+              $item2 = $DB->get_field('grade_items','id',['itemmodule'=>'crossduel','iteminstance'=>$secondcm->instance,'itemnumber'=>0],MUST_EXIST);
+              $award = $DB->get_field('grade_grades','rawgrade',['itemid'=>$item2,'userid'=>$players[1]],MUST_EXIST);
+              if ((float)$award !== 3.0) { throw new RuntimeException('The feedback must match the recorded solo mark'); }
+          }
+          $next = $DB->get_record('crossduel_game', ['crossduelid'=>$secondcm->instance], '*', MUST_EXIST);
+          $teacherid = $DB->get_field('user','id',['username'=>'alex'],MUST_EXIST);
+          if ($next->status !== 'active' || $next->playera != $players[1] || $next->playerb != $teacherid) {
+              throw new RuntimeException('Second activity did not preserve the invited pair.');
+          }
+          if ((int)get_config('mod_crossduel', 'version') >= 2026122502) {
+              $wideid = (int)file_get_contents('wide.txt');
+              $widecm = get_coursemodule_from_id('crossduel', $wideid, 0, false, MUST_EXIST);
+              $widegame = $DB->get_record('crossduel_game', ['crossduelid'=>$widecm->instance], '*', MUST_EXIST);
+              if ($widegame->status !== 'active' || $widegame->playera != $players[0] || $widegame->playerb != $players[1]) {
+                  throw new RuntimeException('Wider invitation pairing failed');
+              }
+              $notice = $DB->get_record('notifications', ['component'=>'mod_crossduel','eventtype'=>'invitation',
+                  'useridto'=>$players[1]], '*', MUST_EXIST);
+              if (!str_contains($notice->contexturl, '/mod/crossduel/view.php?id='.$wideid) || str_contains($notice->contexturl,'sesskey')) {
+                  throw new RuntimeException('Check invitation destination');
+              }
+              file_put_contents('evidence/course-notice.txt', 'PASS one Moodle notification with the correct activity link');
+          }
           echo json_encode($results,JSON_PRETTY_PRINT)."\n";
           if(array_values($results)!==['completed',20,20,80.0,80.0,20,20,10,10,true]){throw new RuntimeException('Check game, moves and grades');}
           PHP
           php grades.php | tee evidence/grades.txt
       - name: Check accessibility scan results
         run: |
-          node -e "const a=require('./evidence/accessibility.json'); if(a.length!==10 || a.some(s=>s.error || s.violations.length))process.exit(1)"
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const scans = require('./evidence/accessibility.json');
+          const expected = [
+              '01-charlie-invites', '02-johnny-accepts',
+              '03-charlie-across', '04-johnny-down',
+              '11-charlie-across', '12-johnny-down',
+              '21-charlie-across', '22-johnny-down',
+              '23-completed-charlie', '23-completed-johnny',
+              '24-new-attempt', '25-partner-completed'
+          ];
+          assert.deepEqual(scans.map(scan => scan.label).sort(), expected.sort(), 'Expected each of the 12 screens exactly once');
+          for (const scan of scans) {
+              assert.ok(!scan.error, scan.label + ': ' + scan.error);
+              assert.ok(Number.isInteger(scan.passes) && scan.passes > 0, scan.label + ': no passing checks');
+              assert.deepEqual(scan.violations, [], scan.label + ': accessibility violations');
+              console.log(scan.label, 'PASS', scan.passes, 'manual review:', scan.review.join(', ') || 'none');
+          }
+          console.log('PASS all 12 expected accessibility scans');
+          JS
       - name: Keep screenshots and diagnostics
         if: always()
         uses: actions/upload-artifact@v7

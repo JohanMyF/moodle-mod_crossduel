@@ -46,7 +46,7 @@ class restore_crossduel_activity_task extends restore_activity_task {
      * @return void
      */
     protected function define_my_steps() {
-        $this->add_step(new restore_crossduel_activity_structure_step(
+        $this->add_step(new restore_crossduel_structure_step(
             'crossduel_structure',
             'crossduel.xml'
         ));

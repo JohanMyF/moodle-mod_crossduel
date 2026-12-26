@@ -46,8 +46,8 @@ class multiplayer_manager {
             SELECT *
               FROM {crossduel_game}
              WHERE crossduelid = :crossduelid
-               AND (playera = :userid1 OR playerb = :userid2)
-               AND status IN ('invited', 'active', 'completed')
+               AND ((playera = :userid1 AND lefta = 0) OR (playerb = :userid2 AND leftb = 0))
+               AND (status IN ('active', 'completed') OR (status = 'invited' AND timecreated > :cutoff))
           ORDER BY id DESC
         ";
 
@@ -55,6 +55,7 @@ class multiplayer_manager {
             'crossduelid' => $crossduelid,
             'userid1' => $userid,
             'userid2' => $userid,
+            'cutoff' => game_control::cutoff(),
         ], 0, 1);
 
         if (!$records) {
@@ -74,11 +75,12 @@ class multiplayer_manager {
     public static function get_incoming_invites(int $crossduelid, int $userid): array {
         global $DB;
 
-        return $DB->get_records('crossduel_game', [
-            'crossduelid' => $crossduelid,
-            'playerb' => $userid,
-            'status' => 'invited',
-        ], 'id DESC');
+        return $DB->get_records_select(
+            'crossduel_game',
+            'crossduelid = ? AND playerb = ? AND status = ? AND timecreated > ?',
+            [$crossduelid, $userid, 'invited', game_control::cutoff()],
+            'id DESC'
+        );
     }
 
     /**
@@ -114,12 +116,12 @@ class multiplayer_manager {
             foreach ($players as $player) {
                 $lock = $factory->get_lock($activityid . '_' . $player, 5);
                 if (!$lock) {
-                    throw new \moodle_exception('locktimeout');
+                    throw new \moodle_exception('recordbusy', 'crossduel');
                 }
                 $locks[] = $lock;
             }
 
-            if (self::user_is_busy($activityid, $fromuserid) || self::user_is_busy($activityid, $touserid)) {
+            if (!invitation_policy::free_pair($crossduel, $fromuserid, $touserid)) {
                 return false;
             }
             self::insert_invitation($crossduel, $fromuserid, $touserid);
@@ -258,7 +260,9 @@ class multiplayer_manager {
         sort($ids);
 
         $game->solvedwordsjson = json_encode(array_values($ids));
-        $game->timemodified = time();
+        // Pollers require a strictly newer revision even for two moves in one second.
+        // Keep lastmovetime as the actual wall-clock time.
+        $game->timemodified = max(time(), (int)$game->timemodified + 1);
 
         $DB->update_record('crossduel_game', $game);
     }
@@ -271,15 +275,7 @@ class multiplayer_manager {
      * @return string
      */
     public static function get_user_direction(stdClass $game, int $userid): string {
-        if ((int)$game->horizontalplayer === $userid) {
-            return 'H';
-        }
-
-        if ((int)$game->verticalplayer === $userid) {
-            return 'V';
-        }
-
-        return '';
+        return turn_manager::get_user_direction($game, $userid);
     }
 
     /**
@@ -290,7 +286,7 @@ class multiplayer_manager {
      * @return bool
      */
     public static function word_allowed(stdClass $row, string $userdirection): bool {
-        return $userdirection !== '' && $row->direction === $userdirection;
+        return turn_manager::word_allowed($row, $userdirection);
     }
 
     /**
@@ -302,17 +298,7 @@ class multiplayer_manager {
      * @return bool
      */
     public static function has_unsolved_direction_words(array $layoutrows, array $solvedwordids, string $direction): bool {
-        foreach ($layoutrows as $row) {
-            if ($row->direction !== $direction) {
-                continue;
-            }
-
-            if (!isset($solvedwordids[(int)$row->wordid])) {
-                return true;
-            }
-        }
-
-        return false;
+        return turn_manager::has_unsolved_direction_words($layoutrows, $solvedwordids, $direction);
     }
 
     /**
@@ -325,31 +311,7 @@ class multiplayer_manager {
      * @return int
      */
     public static function get_next_turn(stdClass $game, array $layoutrows, array $solvedwordids, int $currentuserid): int {
-        $playeradirection = ((int)$game->horizontalplayer === (int)$game->playera) ? 'H' : 'V';
-        $playerbdirection = ((int)$game->horizontalplayer === (int)$game->playerb) ? 'H' : 'V';
-
-        $playerahas = self::has_unsolved_direction_words($layoutrows, $solvedwordids, $playeradirection);
-        $playerbhas = self::has_unsolved_direction_words($layoutrows, $solvedwordids, $playerbdirection);
-
-        $otheruserid = ((int)$currentuserid === (int)$game->playera) ? (int)$game->playerb : (int)$game->playera;
-
-        if ((int)$otheruserid === (int)$game->playera && $playerahas) {
-            return (int)$game->playera;
-        }
-
-        if ((int)$otheruserid === (int)$game->playerb && $playerbhas) {
-            return (int)$game->playerb;
-        }
-
-        if ((int)$currentuserid === (int)$game->playera && $playerahas) {
-            return (int)$game->playera;
-        }
-
-        if ((int)$currentuserid === (int)$game->playerb && $playerbhas) {
-            return (int)$game->playerb;
-        }
-
-        return (int)$game->currentturn;
+        return turn_manager::get_next_turn($game, $layoutrows, $solvedwordids, $currentuserid);
     }
 
     /**
@@ -440,7 +402,7 @@ class multiplayer_manager {
     }
 
     /**
-     * Close a solved board and award full credit to both partners.
+     * Close a solved board and award each partner their earned marks.
      *
      * @param stdClass $game
      * @param array $layoutrows
@@ -457,13 +419,15 @@ class multiplayer_manager {
 
         $solved = self::get_solved_word_ids($game);
 
-        foreach ($required as $wordid => $unused) {
+        foreach (array_keys($required) as $wordid) {
             if (!isset($solved[$wordid])) {
                 return;
             }
         }
 
+        $crossduel = $DB->get_record('crossduel', ['id' => $game->crossduelid], '*', MUST_EXIST);
         if ($game->status !== 'completed') {
+            scoring::finish($crossduel, $game, count($required));
             $game->status = 'completed';
             $game->lastmove = get_string('mp_lastmove_completed', 'crossduel');
             $game->lastmovetime = time();
@@ -472,10 +436,13 @@ class multiplayer_manager {
             $DB->update_record('crossduel_game', $game);
         }
 
-        $crossduel = $DB->get_record('crossduel', ['id' => $game->crossduelid], '*', MUST_EXIST);
-        $finalgrade = isset($crossduel->grade) ? (float)$crossduel->grade : 100.0;
-
-        self::push_explicit_grade($crossduel, (int)$game->playera, $finalgrade);
-        self::push_explicit_grade($crossduel, (int)$game->playerb, $finalgrade);
+        if (!empty($crossduel->allowreplay)) {
+            replay_grades::publish_pair($crossduel, $game);
+            return;
+        }
+        $maximum = (float)($crossduel->grade ?? 100);
+        $penalised = (float)($crossduel->wordpenalty ?? 0) > 0;
+        self::push_explicit_grade($crossduel, (int)$game->playera, $penalised ? (float)$game->playerascore : $maximum);
+        self::push_explicit_grade($crossduel, (int)$game->playerb, $penalised ? (float)$game->playerbscore : $maximum);
     }
 }

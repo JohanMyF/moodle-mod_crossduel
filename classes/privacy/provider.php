@@ -31,9 +31,7 @@ use core_privacy\local\metadata\collection;
 use core_privacy\local\request\approved_contextlist;
 use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\contextlist;
-use core_privacy\local\request\transform;
 use core_privacy\local\request\userlist;
-use core_privacy\local\request\writer;
 
 /**
  * Privacy provider for Cross Duel.
@@ -52,6 +50,8 @@ class provider implements
     public static function get_metadata(collection $collection): collection {
         $collection->add_database_table('crossduel_attempt', [
             'userid' => 'privacy:metadata:crossduel_attempt:userid',
+            'historyslot' => 'privacy:metadata:crossduel_attempt:historyslot',
+            'solomark' => 'privacy:metadata:crossduel_attempt:solomark',
             'status' => 'privacy:metadata:crossduel_attempt:status',
             'timecreated' => 'privacy:metadata:crossduel_attempt:timecreated',
             'timemodified' => 'privacy:metadata:crossduel_attempt:timemodified',
@@ -60,13 +60,18 @@ class provider implements
         $collection->add_database_table('crossduel_attempt_word', [
             'attemptid' => 'privacy:metadata:crossduel_attempt_word:attemptid',
             'wordid' => 'privacy:metadata:crossduel_attempt_word:wordid',
+            'wrongcount' => 'privacy:metadata:crossduel_attempt_word:wrongcount',
             'issolved' => 'privacy:metadata:crossduel_attempt_word:issolved',
             'useranswer' => 'privacy:metadata:crossduel_attempt_word:useranswer',
             'timeanswered' => 'privacy:metadata:crossduel_attempt_word:timeanswered',
         ], 'privacy:metadata:crossduel_attempt_word');
 
         $collection->add_database_table('crossduel_game', [
+            'lefta' => 'privacy:metadata:crossduel_game:lefta',
+            'leftb' => 'privacy:metadata:crossduel_game:leftb',
+            'playerascore' => 'privacy:metadata:crossduel_game:playerascore',
             'playera' => 'privacy:metadata:crossduel_game:playera',
+            'playerbscore' => 'privacy:metadata:crossduel_game:playerbscore',
             'playerb' => 'privacy:metadata:crossduel_game:playerb',
             'horizontalplayer' => 'privacy:metadata:crossduel_game:horizontalplayer',
             'verticalplayer' => 'privacy:metadata:crossduel_game:verticalplayer',
@@ -95,6 +100,7 @@ class provider implements
             'lastseen' => 'privacy:metadata:crossduel_presence:lastseen',
         ], 'privacy:metadata:crossduel_presence');
 
+        $collection->add_subsystem_link('core_message', [], 'privacy:metadata:core_message');
         return $collection;
     }
 
@@ -158,8 +164,6 @@ class provider implements
      * @return void
      */
     public static function export_user_data(approved_contextlist $contextlist): void {
-        global $DB;
-
         $userid = $contextlist->get_user()->id;
 
         $contexts = [];
@@ -178,156 +182,8 @@ class provider implements
             return;
         }
 
-        $crossduelids = array_values(array_unique($contexttocrossduel));
-        [$insql, $params] = $DB->get_in_or_equal($crossduelids, SQL_PARAMS_NAMED);
-
-        $attempts = $DB->get_records_select(
-            'crossduel_attempt',
-            "crossduelid $insql AND userid = :userid",
-            $params + ['userid' => $userid],
-            'id ASC'
-        );
-        $attemptids = array_keys($attempts);
-
-        $attemptwords = [];
-        if ($attemptids) {
-            [$ainsql, $aparams] = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
-            $attemptwords = $DB->get_records_select(
-                'crossduel_attempt_word',
-                "attemptid $ainsql",
-                $aparams,
-                'id ASC'
-            );
-        }
-
-        $attemptwordmap = [];
-        foreach ($attemptwords as $word) {
-            $attemptwordmap[$word->attemptid][] = $word;
-        }
-
-        $games = $DB->get_records_select(
-            'crossduel_game',
-            "crossduelid $insql AND (playera = :userid1 OR playerb = :userid2)",
-            $params + ['userid1' => $userid, 'userid2' => $userid],
-            'id ASC'
-        );
-        $gameids = array_keys($games);
-
-        $moves = [];
-        if ($gameids) {
-            [$ginsql, $gparams] = $DB->get_in_or_equal($gameids, SQL_PARAMS_NAMED);
-            $moves = $DB->get_records_select(
-                'crossduel_move',
-                "gameid $ginsql AND userid = :userid",
-                $gparams + ['userid' => $userid],
-                'id ASC'
-            );
-        }
-
-        $movemap = [];
-        foreach ($moves as $move) {
-            $movemap[$move->gameid][] = $move;
-        }
-
-        $presence = $DB->get_records_select(
-            'crossduel_presence',
-            "crossduelid $insql AND userid = :userid",
-            $params + ['userid' => $userid]
-        );
-        $presencemap = [];
-        foreach ($presence as $record) {
-            $presencemap[$record->crossduelid] = $record;
-        }
-
-        foreach ($contexts as $contextid => $context) {
-            if (empty($contexttocrossduel[$contextid])) {
-                continue;
-            }
-
-            $crossduelid = $contexttocrossduel[$contextid];
-
-            $attemptexport = [];
-            foreach ($attempts as $attempt) {
-                if ((int)$attempt->crossduelid !== (int)$crossduelid) {
-                    continue;
-                }
-
-                $attemptitem = [
-                    'status' => $attempt->status,
-                    'timecreated' => transform::datetime($attempt->timecreated),
-                    'timemodified' => transform::datetime($attempt->timemodified),
-                    'words' => [],
-                ];
-
-                if (!empty($attemptwordmap[$attempt->id])) {
-                    foreach ($attemptwordmap[$attempt->id] as $word) {
-                        $attemptitem['words'][] = [
-                            'wordid' => (int)$word->wordid,
-                            'issolved' => (int)$word->issolved,
-                            'useranswer' => $word->useranswer,
-                            'timeanswered' => transform::datetime($word->timeanswered),
-                        ];
-                    }
-                }
-
-                $attemptexport[] = $attemptitem;
-            }
-
-            $gameexport = [];
-            foreach ($games as $game) {
-                if ((int)$game->crossduelid !== (int)$crossduelid) {
-                    continue;
-                }
-
-                $role = '';
-                if ((int)$game->playera === (int)$userid) {
-                    $role = 'playera';
-                } else if ((int)$game->playerb === (int)$userid) {
-                    $role = 'playerb';
-                }
-
-                $gameitem = [
-                    'gameid' => (int)$game->id,
-                    'yourrole' => $role,
-                    'status' => $game->status,
-                    'timecreated' => transform::datetime($game->timecreated),
-                    'timemodified' => transform::datetime($game->timemodified),
-                    'lastmove' => $game->lastmove,
-                    'lastmovetime' => transform::datetime($game->lastmovetime),
-                    'movesmadebyyou' => [],
-                ];
-
-                if (!empty($movemap[$game->id])) {
-                    foreach ($movemap[$game->id] as $move) {
-                        $gameitem['movesmadebyyou'][] = [
-                            'wordid' => (int)$move->wordid,
-                            'direction' => $move->direction,
-                            'submittedanswer' => $move->submittedanswer,
-                            'correct' => (int)$move->correct,
-                            'pointsawarded' => (float)$move->pointsawarded,
-                            'movesummary' => $move->movesummary,
-                            'timecreated' => transform::datetime($move->timecreated),
-                        ];
-                    }
-                }
-
-                $gameexport[] = $gameitem;
-            }
-
-            $presenceexport = null;
-            if (!empty($presencemap[$crossduelid])) {
-                $presenceexport = [
-                    'lastseen' => transform::datetime($presencemap[$crossduelid]->lastseen),
-                ];
-            }
-
-            $data = (object) [
-                'attempts' => $attemptexport,
-                'games' => $gameexport,
-                'presence' => $presenceexport,
-            ];
-
-            writer::with_context($context)->export_data([], $data);
+        foreach (array_chunk($contexttocrossduel, 200, true) as $batch) {
+            progress_export::export_batch($userid, array_intersect_key($contexts, $batch), $batch);
         }
     }
 
@@ -338,30 +194,13 @@ class provider implements
      * @return void
      */
     public static function delete_data_for_all_users_in_context(context $context): void {
-        global $DB;
-
         $crossduelid = self::get_crossduelid_from_context($context);
         if (!$crossduelid) {
             return;
         }
 
-        $attempts = $DB->get_records('crossduel_attempt', ['crossduelid' => $crossduelid]);
-        if ($attempts) {
-            $attemptids = array_keys($attempts);
-            [$insql, $params] = $DB->get_in_or_equal($attemptids);
-            $DB->delete_records_select('crossduel_attempt_word', "attemptid $insql", $params);
-        }
-
-        $games = $DB->get_records('crossduel_game', ['crossduelid' => $crossduelid]);
-        if ($games) {
-            $gameids = array_keys($games);
-            [$insql, $params] = $DB->get_in_or_equal($gameids);
-            $DB->delete_records_select('crossduel_move', "gameid $insql", $params);
-        }
-
-        $DB->delete_records('crossduel_presence', ['crossduelid' => $crossduelid]);
-        $DB->delete_records('crossduel_attempt', ['crossduelid' => $crossduelid]);
-        $DB->delete_records('crossduel_game', ['crossduelid' => $crossduelid]);
+        require_once(__DIR__ . '/../../lib.php');
+        crossduel_clear_progress((int)$crossduelid);
     }
 
     /**
@@ -486,16 +325,32 @@ class provider implements
             return;
         }
 
+        $transaction = $DB->start_delegated_transaction();
+        foreach (array_chunk($activities, 200) as $activitybatch) {
+            foreach (array_chunk($users, 200) as $userbatch) {
+                self::erase_batch($activitybatch, $userbatch);
+            }
+        }
+        $transaction->allow_commit();
+    }
+
+    /**
+     * Erase records for bounded sets of users and activities.
+     *
+     * @param array $activities Activity identifiers.
+     * @param array $users Learner identifiers.
+     */
+    private static function erase_batch(array $activities, array $users): void {
+        global $DB;
         [$activitysql, $activityparams] = $DB->get_in_or_equal(array_values($activities), SQL_PARAMS_NAMED, 'activity');
         [$usersql, $userparams] = $DB->get_in_or_equal(array_values($users), SQL_PARAMS_NAMED, 'learner');
         [$othersql, $otherparams] = $DB->get_in_or_equal(array_values($users), SQL_PARAMS_NAMED, 'partner');
         $scope = "crossduelid $activitysql AND userid $usersql";
         $params = $activityparams + $userparams;
 
-        $transaction = $DB->start_delegated_transaction();
         $attemptids = $DB->get_fieldset_select('crossduel_attempt', 'id', $scope, $params);
-        if ($attemptids) {
-            $DB->delete_records_list('crossduel_attempt_word', 'attemptid', $attemptids);
+        foreach (array_chunk($attemptids, 200) as $attemptbatch) {
+            $DB->delete_records_list('crossduel_attempt_word', 'attemptid', $attemptbatch);
         }
         $DB->delete_records_select('crossduel_attempt', $scope, $params);
         $DB->delete_records_select('crossduel_presence', $scope, $params);
@@ -505,15 +360,14 @@ class provider implements
             "crossduelid $activitysql AND (playera $usersql OR playerb $othersql)",
             $params + $otherparams
         );
-        if ($games) {
-            [$gamesql, $gameparams] = $DB->get_in_or_equal(array_keys($games), SQL_PARAMS_NAMED, 'game');
+        foreach (array_chunk($games, 200, true) as $gamebatch) {
+            [$gamesql, $gameparams] = $DB->get_in_or_equal(array_keys($gamebatch), SQL_PARAMS_NAMED, 'game');
             $DB->delete_records_select('crossduel_move', "gameid $gamesql AND userid $usersql", $gameparams + $userparams);
             $removed = array_fill_keys($users, true);
-            foreach ($games as $game) {
+            foreach ($gamebatch as $game) {
                 self::remove_participants($game, $removed);
             }
         }
-        $transaction->allow_commit();
     }
 
     /**
@@ -528,6 +382,10 @@ class provider implements
         $changes = (object)['id' => $game->id, 'timemodified' => time()];
         foreach (['playera', 'playerb', 'horizontalplayer', 'verticalplayer', 'currentturn', 'lastplayer'] as $field) {
             if (isset($removed[(int)$game->$field])) {
+                if (in_array($field, ['playera', 'playerb'], true)) {
+                    $changes->{'left' . substr($field, -1)} = 0;
+                    $changes->{$field . 'score'} = 0;
+                }
                 $changes->$field = 0;
             }
         }
@@ -560,18 +418,16 @@ class provider implements
             return $contexttocrossduel;
         }
 
-        [$insql, $params] = $DB->get_in_or_equal(array_values($cmids), SQL_PARAMS_NAMED);
+        $records = [];
+        foreach (array_chunk($cmids, 200) as $batch) {
+            [$insql, $params] = $DB->get_in_or_equal($batch, SQL_PARAMS_NAMED);
 
-        $sql = "
-            SELECT cm.id AS cmid, cm.instance
-              FROM {course_modules} cm
-              JOIN {modules} m
-                ON m.id = cm.module
-             WHERE cm.id $insql
-               AND m.name = :modname
-        ";
-
-        $records = $DB->get_records_sql($sql, $params + ['modname' => 'crossduel']);
+            $sql = "SELECT cm.id AS cmid, cm.instance
+                      FROM {course_modules} cm
+                      JOIN {modules} m ON m.id = cm.module
+                     WHERE cm.id $insql AND m.name = :modname";
+            $records += $DB->get_records_sql($sql, $params + ['modname' => 'crossduel']);
+        }
 
         $cmidtoinstance = [];
         foreach ($records as $record) {

@@ -71,10 +71,11 @@ class get_lobby_state extends external_api {
 
         $crossduel = $DB->get_record('crossduel', ['id' => $cm->instance], '*', MUST_EXIST);
 
+        $cutoff = \mod_crossduel\local\game_control::cutoff();
         $latestgame = $DB->get_records_select(
             'crossduel_game',
-            'crossduelid = ? AND (playera = ? OR playerb = ?)',
-            [$crossduel->id, $USER->id, $USER->id],
+            'crossduelid = ? AND (playera = ? OR playerb = ?) AND (status <> ? OR timecreated > ?)',
+            [$crossduel->id, $USER->id, $USER->id, 'invited', $cutoff],
             'id DESC',
             '*',
             0,
@@ -83,11 +84,11 @@ class get_lobby_state extends external_api {
 
         $latestgame = $latestgame ? reset($latestgame) : false;
 
-        $pendinginvites = $DB->count_records('crossduel_game', [
-            'crossduelid' => $crossduel->id,
-            'playerb' => $USER->id,
-            'status' => 'invited',
-        ]);
+        $pendinginvites = $DB->count_records_select(
+            'crossduel_game',
+            'crossduelid = ? AND playerb = ? AND status = ? AND timecreated > ?',
+            [$crossduel->id, $USER->id, 'invited', $cutoff]
+        );
 
         return [
             'pendinginvitecount' => $pendinginvites,

@@ -1,15 +1,17 @@
 name: CrossDuel - Operation Examination Hall
 on:
   push:
-    branches: [qa-0.3]
+    branches: ['qa-*']
     paths:
       - '.github/workflows/examination-hall.yml'
-      - 'classes/external/*.php'
-      - 'classes/local/*.php'
-      - 'view.php'
+      - 'CHANGES.md'
+      - 'db/**'
+      - 'backup/**'
       - 'lib.php'
-      - 'version.php'
-      - 'db/install.xml'
+      - 'locallib.php'
+      - 'mod_form.php'
+      - 'classes/**'
+      - 'ajax/**'
   workflow_dispatch:
 
 permissions:

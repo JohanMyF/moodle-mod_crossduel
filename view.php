@@ -23,9 +23,14 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use mod_crossduel\local\answer_feedback;
 use mod_crossduel\local\answer_manager;
+use mod_crossduel\local\replay_grades;
+use mod_crossduel\local\replay_manager;
 use mod_crossduel\local\attempt_manager;
+use mod_crossduel\local\game_control;
 use mod_crossduel\local\multiplayer_manager;
+use mod_crossduel\local\invitation_policy;
 use mod_crossduel\local\presence_manager;
 use mod_crossduel\local\puzzle_manager;
 
@@ -44,7 +49,9 @@ require_login($course, true, $cm);
 $context = context_module::instance($cm->id);
 require_capability('mod/crossduel:play', $context);
 
-presence_manager::touch_presence((int)$crossduel->id, (int)$USER->id);
+if (!empty($crossduel->layoutapproved)) {
+    presence_manager::touch_presence((int)$crossduel->id, (int)$USER->id);
+}
 
 $PAGE->set_url('/mod/crossduel/view.php', ['id' => $cm->id]);
 $PAGE->set_context($context);
@@ -71,14 +78,39 @@ $completion = new completion_info($course);
     * Multiplayer actions and state
     * -------------------------------------------------------------
     */
+    $scope = invitation_policy::scope($crossduel, $context, (int)$USER->id);
     $multiplayermessage = '';
     $multiplayerok = false;
     $currentmultiplayergame = multiplayer_manager::get_user_current_game((int)$crossduel->id, (int)$USER->id);
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (data_submitted()) {
+        if (optional_param('replayattempt', 0, PARAM_INT)) {
+            require_sesskey();
+            $started = replay_manager::restart(
+                $crossduel,
+                (int)$USER->id,
+                required_param('replayattempt', PARAM_INT),
+                required_param('replaygame', PARAM_INT)
+            );
+            $destination = new moodle_url('/mod/crossduel/view.php', ['id' => $cm->id, 'showplayers' => 1]);
+            redirect($destination, get_string($started ? 'replaystarted' : 'replaydenied', 'crossduel'));
+        }
+        if (optional_param('releasegame', 0, PARAM_BOOL)) {
+            require_sesskey();
+            $gameid = required_param('gameid', PARAM_INT);
+            $expected = required_param('expectedstatus', PARAM_ALPHA);
+            if ($expected === 'active' && !optional_param('confirmend', 0, PARAM_BOOL)) {
+                redirect($crossduelviewurl, get_string('confirmend', 'crossduel'), null, \core\output\notification::NOTIFY_WARNING);
+            }
+            game_control::release($cm, $gameid, $expected);
+            redirect($crossduelviewurl);
+        }
         if (optional_param('inviteplayer', '', PARAM_TEXT) !== '') {
             require_sesskey();
 
+            if (!empty($crossduel->invitescope) && invitation_policy::limited($crossduel->id, $USER->id)) {
+                redirect($crossduelviewurl, get_string('scopelimit', 'crossduel'));
+            }
             $inviteuserid = required_param('inviteuserid', PARAM_INT);
 
             if ($currentmultiplayergame) {
@@ -99,7 +131,10 @@ $completion = new completion_info($course);
                     return (int)$u->id;
                 }, $availableusers);
 
-                if (!in_array($inviteuserid, $availableids, true)) {
+                if (
+                    !in_array($inviteuserid, $availableids, true) ||
+                    !game_control::eligible($context, (int)$USER->id, $inviteuserid, $scope)
+                ) {
                     redirect(
                         $crossduelviewurl,
                         get_string('err_learner_not_available', 'crossduel'),
@@ -115,6 +150,11 @@ $completion = new completion_info($course);
                             null,
                             \core\output\notification::NOTIFY_WARNING,
                         );
+                    }
+                    if ($scope) {
+                        $notified = invitation_policy::notify($cm, $inviteuserid);
+                        $notice = get_string($notified ? 'scopesent' : 'scopenoticefailed', 'crossduel');
+                        redirect($crossduelviewurl, $notice);
                     }
                     redirect(
                         $crossduelviewurl,
@@ -166,7 +206,25 @@ $completion = new completion_info($course);
                     \core\output\notification::NOTIFY_WARNING,
                 );
             } else {
-                multiplayer_manager::accept_invitation($game);
+                $respond = static function (stdClass $fresh) use ($context, $USER, $crossduel): bool {
+                    if ((int)$fresh->playerb !== (int)$USER->id) {
+                        return false;
+                    }
+                    $range = (int)($crossduel->invitescope ?? 0);
+                    if (!game_control::eligible($context, (int)$fresh->playera, (int)$fresh->playerb, $range)) {
+                        return false;
+                    }
+                    foreach ([$fresh->playera, $fresh->playerb] as $player) {
+                        if (presence_manager::user_has_passed_activity($crossduel, (int)$player)) {
+                            return false;
+                        }
+                    }
+                    multiplayer_manager::accept_invitation($fresh);
+                    return true;
+                };
+                if (!game_control::change((int)$crossduel->id, (int)$game->id, 'invited', $respond)) {
+                    redirect($crossduelviewurl, get_string('err_invitation_unavailable', 'crossduel'));
+                }
                 redirect(
                     $crossduelviewurl,
                     get_string('invitation_accepted_active', 'crossduel'),
@@ -215,7 +273,16 @@ $completion = new completion_info($course);
                     \core\output\notification::NOTIFY_WARNING,
                 );
             } else {
-                multiplayer_manager::decline_invitation($game);
+                $respond = static function (stdClass $fresh) use ($USER): bool {
+                    if ((int)$fresh->playerb !== (int)$USER->id) {
+                        return false;
+                    }
+                    multiplayer_manager::decline_invitation($fresh);
+                    return true;
+                };
+                if (!game_control::change((int)$crossduel->id, (int)$game->id, 'invited', $respond)) {
+                    redirect($crossduelviewurl, get_string('err_invitation_unavailable', 'crossduel'));
+                }
                 redirect(
                     $crossduelviewurl,
                     get_string('invitation_declined', 'crossduel'),
@@ -233,7 +300,7 @@ $completion = new completion_info($course);
         $availablepartners = presence_manager::get_available_multiplayer_partners($crossduel, $course, $context, (int)$USER->id);
     }
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('submitmultiplayeranswer', '', PARAM_TEXT) !== '') {
+    if (data_submitted() && optional_param('submitmultiplayeranswer', '', PARAM_TEXT) !== '') {
         require_sesskey();
 
         $currentmultiplayergame = multiplayer_manager::get_user_current_game((int)$crossduel->id, (int)$USER->id);
@@ -247,6 +314,10 @@ $completion = new completion_info($course);
             );
         }
 
+        $displayedgame = optional_param('displayedgame', (int)$currentmultiplayergame->id, PARAM_INT);
+        if ($displayedgame !== (int)$currentmultiplayergame->id) {
+            redirect($crossduelviewurl, get_string('gamechanged', 'crossduel'));
+        }
         if ((int)$currentmultiplayergame->currentturn !== (int)$USER->id) {
             redirect(
                 $crossduelviewurl,
@@ -267,15 +338,15 @@ $completion = new completion_info($course);
         }
 
         $submissionrows = puzzle_manager::get_approved_layout_rows((int)$crossduel->id);
-        $submittedwordid = required_param('wordid', PARAM_INT);
-        $submittedanswer = trim((string)required_param('useranswer', PARAM_TEXT));
+        $submittedwordid = optional_param('wordid', 0, PARAM_INT);
+        $submittedanswer = trim((string)optional_param('useranswer', '', PARAM_TEXT));
 
         $targetrow = answer_manager::find_target_row($submissionrows, $submittedwordid);
 
         if (!$targetrow) {
             redirect(
                 $crossduelviewurl,
-                get_string('mp_clue_missing', 'crossduel'),
+                get_string('choosetoanswer', 'crossduel'),
                 null,
                 \core\output\notification::NOTIFY_WARNING,
             );
@@ -300,7 +371,7 @@ $completion = new completion_info($course);
             );
         }
 
-        if ($submittedanswer === '') {
+        if (answer_manager::normalize_answer($submittedanswer) === '') {
             redirect(
                 $crossduelviewurl,
                 get_string('error_emptyanswer', 'crossduel'),
@@ -311,32 +382,50 @@ $completion = new completion_info($course);
 
         $correct = answer_manager::is_correct($submittedanswer, $targetrow);
 
-        multiplayer_manager::store_move(
-            $currentmultiplayergame,
+        $submittedtoken = optional_param('formtoken', '', PARAM_ALPHANUM);
+        if (!answer_feedback::consume($crossduel, $submittedtoken)) {
+            redirect($crossduelviewurl, get_string('staleanswer', 'crossduel'));
+        }
+        $move = static function (stdClass $fresh) use (
+            $context,
+            $USER,
             $submissionrows,
-            (int)$USER->id,
             $targetrow,
             $submittedanswer,
-            $correct,
-        );
-        $currentmultiplayergame = $DB->get_record('crossduel_game', ['id' => $currentmultiplayergame->id], '*', MUST_EXIST);
-        multiplayer_manager::finalize_if_complete($currentmultiplayergame, $submissionrows);
+            $correct
+        ): bool {
+            global $DB;
 
-        if ($correct) {
-            redirect(
-                $crossduelviewurl,
-                get_string('mp_correct', 'crossduel'),
-                null,
-                \core\output\notification::NOTIFY_SUCCESS,
-            );
-        } else {
-            redirect(
-                $crossduelviewurl,
-                get_string('mp_incorrect', 'crossduel'),
-                null,
-                \core\output\notification::NOTIFY_WARNING,
-            );
+            if ((int)$fresh->currentturn !== (int)$USER->id) {
+                return false;
+            }
+            if (!game_control::eligible($context, (int)$fresh->playera, (int)$fresh->playerb)) {
+                return false;
+            }
+            $solved = multiplayer_manager::get_solved_word_ids($fresh);
+            if (isset($solved[(int)$targetrow->wordid])) {
+                return false;
+            }
+            $transaction = $DB->start_delegated_transaction();
+            multiplayer_manager::store_move($fresh, $submissionrows, (int)$USER->id, $targetrow, $submittedanswer, $correct);
+            $updated = $DB->get_record('crossduel_game', ['id' => $fresh->id], '*', MUST_EXIST);
+            multiplayer_manager::finalize_if_complete($updated, $submissionrows);
+            $transaction->allow_commit();
+            return true;
+        };
+        if (!game_control::change((int)$crossduel->id, (int)$currentmultiplayergame->id, 'active', $move)) {
+            redirect($crossduelviewurl, get_string('gamechanged', 'crossduel'), null, \core\output\notification::NOTIFY_WARNING);
         }
+
+        $message = answer_feedback::pair(
+            $crossduel,
+            (int)$currentmultiplayergame->id,
+            $submittedwordid,
+            count($submissionrows),
+            $correct ? 'right' : 'wrong'
+        );
+        $type = $correct ? \core\output\notification::NOTIFY_SUCCESS : \core\output\notification::NOTIFY_WARNING;
+        redirect($crossduelviewurl, $message, null, $type);
     }
 
     /*
@@ -365,22 +454,25 @@ $completion = new completion_info($course);
         if (!empty($layoutrows)) {
             $attempt = attempt_manager::get_or_create_attempt((int)$crossduel->id, (int)$USER->id);
 
-            if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('submitanswer', '', PARAM_TEXT) !== '') {
+            if (data_submitted() && optional_param('submitanswer', '', PARAM_TEXT) !== '') {
                 require_sesskey();
 
-                $submittedwordid = required_param('wordid', PARAM_INT);
-                $submittedanswer = trim((string)required_param('useranswer', PARAM_TEXT));
+                if ($currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed'], true)) {
+                    redirect($crossduelviewurl, get_string('gamechanged', 'crossduel'));
+                }
+                $submittedwordid = optional_param('wordid', 0, PARAM_INT);
+                $submittedanswer = trim((string)optional_param('useranswer', '', PARAM_TEXT));
 
                 $targetrow = answer_manager::find_target_row($layoutrows, $submittedwordid);
 
                 if (!$targetrow) {
                     redirect(
                         $crossduelviewurl,
-                        get_string('error_notfound', 'crossduel'),
+                        get_string('choosetoanswer', 'crossduel'),
                         null,
                         \core\output\notification::NOTIFY_WARNING,
                     );
-                } else if ($submittedanswer === '') {
+                } else if (answer_manager::normalize_answer($submittedanswer) === '') {
                     redirect(
                         $crossduelviewurl,
                         get_string('error_emptyanswer', 'crossduel'),
@@ -388,31 +480,50 @@ $completion = new completion_info($course);
                         \core\output\notification::NOTIFY_WARNING,
                     );
                 } else {
+                    $solved = attempt_manager::get_solved_word_ids((int)$attempt->id);
+                    $submittedtoken = optional_param('formtoken', '', PARAM_ALPHANUM);
+                    if (isset($solved[$submittedwordid]) || !answer_feedback::consume($crossduel, $submittedtoken)) {
+                        redirect($crossduelviewurl, get_string('staleanswer', 'crossduel'));
+                    }
                     $correct = answer_manager::is_correct($submittedanswer, $targetrow);
 
-                    attempt_manager::store_attempt_word(
-                        (int)$attempt->id,
-                        (int)$targetrow->wordid,
-                        $submittedanswer,
-                        $correct
-                    );
-
-                    if ($correct) {
-                        crossduel_update_user_grade($crossduel, (int)$USER->id);
-                        redirect(
-                            $crossduelviewurl,
-                            get_string('correct_answer', 'crossduel'),
-                            null,
-                            \core\output\notification::NOTIFY_SUCCESS,
-                        );
+                    if (!empty($crossduel->allowreplay)) {
+                        $same = optional_param('attemptref', 0, PARAM_INT) === (int)$attempt->id;
+                        if (
+                            !$same || !replay_manager::submit(
+                                $crossduel,
+                                $attempt,
+                                $layoutrows,
+                                $submittedwordid,
+                                $submittedanswer,
+                                $correct
+                            )
+                        ) {
+                            redirect($crossduelviewurl, get_string('staleanswer', 'crossduel'));
+                        }
                     } else {
-                        redirect(
-                            $crossduelviewurl,
-                            get_string('incorrect_answer', 'crossduel'),
-                            null,
-                            \core\output\notification::NOTIFY_WARNING,
+                        attempt_manager::store_attempt_word(
+                            (int)$attempt->id,
+                            (int)$targetrow->wordid,
+                            $submittedanswer,
+                            $correct
                         );
+                        if ($correct) {
+                            crossduel_update_user_grade($crossduel, (int)$USER->id);
+                        }
                     }
+                    $wrong = $DB->get_field('crossduel_attempt_word', 'wrongcount', [
+                        'attemptid' => $attempt->id,
+                        'wordid' => $submittedwordid,
+                    ], MUST_EXIST);
+                    $message = answer_feedback::message(
+                        $crossduel,
+                        count($layoutrows),
+                        (int)$wrong,
+                        $correct ? 'right' : 'wrong'
+                    );
+                    $type = $correct ? \core\output\notification::NOTIFY_SUCCESS : \core\output\notification::NOTIFY_WARNING;
+                    redirect($crossduelviewurl, $message, null, $type);
                 }
             }
 
@@ -420,7 +531,9 @@ $completion = new completion_info($course);
                 $solvedwordids = multiplayer_manager::get_solved_word_ids($currentmultiplayergame);
             } else {
                 $solvedwordids = attempt_manager::get_solved_word_ids((int)$attempt->id);
-                attempt_manager::update_attempt_completion($attempt, $layoutrows, $solvedwordids);
+                if (empty($crossduel->allowreplay)) {
+                    attempt_manager::update_attempt_completion($attempt, $layoutrows, $solvedwordids);
+                }
             }
 
             $grid = puzzle_manager::build_grid($layoutrows);
@@ -439,64 +552,31 @@ $completion = new completion_info($course);
     * Build one combined clue selection list and detect completion
     * -------------------------------------------------------------
     */
-    $clueselectoptions = [];
-    $firstunsolvedwordid = 0;
+    $singleplayeroptions = [];
+    $multiplayeroptions = [];
     $allwordssolved = !empty($layoutrows);
-
-    if (!empty($layoutrows)) {
-        foreach ($layoutrows as $row) {
-            $directionlabel = ($row->direction === 'H') ? get_string('across', 'crossduel') : get_string('down', 'crossduel');
-            $issolved = isset($solvedwordids[(int)$row->wordid]);
-
-            if (!$issolved && $firstunsolvedwordid === 0) {
-                $firstunsolvedwordid = (int)$row->wordid;
-            }
-
-            if (!$issolved) {
-                $allwordssolved = false;
-            }
-
-            $clueselectoptions[] = [
-            'wordid' => (int)$row->wordid,
-            'label' => $row->cluenumber . ' ' . $directionlabel . ' - ' . $row->cluetext,
-            'solved' => $issolved,
-            ];
-        }
-    }
-
-    /*
-    * -------------------------------------------------------------
-    * Page styles
-    * -------------------------------------------------------------
-    */
-
-    $multiplayerclueselectoptions = [];
-    $multiplayerallsolved = !empty($layoutrows);
-
-    if (!empty($layoutrows) && $currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed'])) {
+    $userdirection = '';
+    if ($currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed'], true)) {
         $userdirection = multiplayer_manager::get_user_direction($currentmultiplayergame, (int)$USER->id);
-
-        foreach ($layoutrows as $row) {
-            $issolved = isset($solvedwordids[(int)$row->wordid]);
-
-            if (!$issolved) {
-                $multiplayerallsolved = false;
-            }
-
-            if (!multiplayer_manager::word_allowed($row, $userdirection)) {
-                continue;
-            }
-
-            $directionlabel = ($row->direction === 'H') ? get_string('across', 'crossduel') : get_string('down', 'crossduel');
-            $multiplayerclueselectoptions[] = [
-            'wordid' => (int)$row->wordid,
-            'label' => $row->cluenumber . ' ' . $directionlabel . ' - ' . $row->cluetext,
-            'solved' => $issolved,
-            ];
-        }
     }
 
-
+    // Solved clues stay in the clue list, but never become disabled form choices.
+    foreach ($layoutrows as $row) {
+        if (isset($solvedwordids[(int)$row->wordid])) {
+            continue;
+        }
+        $allwordssolved = false;
+        $directionlabel = get_string($row->direction === 'H' ? 'across' : 'down', 'crossduel');
+        $option = [
+            'wordid' => (int)$row->wordid,
+            'label' => $row->cluenumber . ' ' . $directionlabel . ' - ' .
+                \mod_crossduel\local\clue_display::plain($row->cluetext, $context),
+        ];
+        $singleplayeroptions[] = $option;
+        if (multiplayer_manager::word_allowed($row, $userdirection)) {
+            $multiplayeroptions[] = $option;
+        }
+    }
 
     $renderer = $PAGE->get_renderer('mod_crossduel');
 
@@ -505,6 +585,10 @@ $completion = new completion_info($course);
 
     echo $OUTPUT->heading(format_string($crossduel->name));
 
+    if (game_control::can_manage($cm)) {
+        $manageurl = new moodle_url('/mod/crossduel/manage.php', ['id' => $cm->id]);
+        echo html_writer::link($manageurl, get_string('managegames', 'crossduel'), ['class' => 'btn btn-secondary mb-3']);
+    }
     if (trim((string)$crossduel->intro) !== '') {
         echo $OUTPUT->box(format_module_intro('crossduel', $crossduel, $cm->id), 'generalbox mod_introbox', 'crossduelintro');
     }
@@ -554,7 +638,11 @@ $completion = new completion_info($course);
     * Multiplayer invitation/status section
     * -------------------------------------------------------------
     */
+    $namefields = 'id,' . implode(',', \core_user\fields::for_name()->get_required_fields());
+    $playersurl = new moodle_url('/mod/crossduel/view.php', ['id' => $cm->id, 'showplayers' => 1]);
     $statuscontext = [
+    'playersurl' => $playersurl->out(false),
+    'openplayers' => optional_param('showplayers', false, PARAM_BOOL) && !$currentmultiplayergame,
     'title' => get_string('multiplayer_title', 'crossduel'),
     'hasgame' => !empty($currentmultiplayergame),
     'hasnogame' => empty($currentmultiplayergame),
@@ -570,41 +658,49 @@ $completion = new completion_info($course);
     ];
 
     if ($currentmultiplayergame) {
+        $statuscontext['gameid'] = (int)$currentmultiplayergame->id;
         $opponentid = ((int)$currentmultiplayergame->playera === (int)$USER->id)
         ? (int)$currentmultiplayergame->playerb
         : (int)$currentmultiplayergame->playera;
 
-        $opponent = core_user::get_user($opponentid, '*', IGNORE_MISSING);
+        $opponent = core_user::get_user($opponentid, $namefields, IGNORE_MISSING);
         $opponentname = $opponent ? fullname($opponent) : get_string('unknownlearner', 'crossduel');
         $rolelabel = multiplayer_manager::get_role_label($currentmultiplayergame, (int)$USER->id);
 
         if ($currentmultiplayergame->status === 'invited' && (int)$currentmultiplayergame->playera === (int)$USER->id) {
             $statuscontext['hasinvitedsent'] = true;
-            $statuscontext['invitationtext'] = get_string('invitation_sent', 'crossduel', s($opponentname));
+            $statuscontext['invitationtext'] = get_string('invitation_sent', 'crossduel', $opponentname);
             $statuscontext['waitingtext'] = get_string('waiting_response', 'crossduel');
-            $statuscontext['singleplayertext'] = get_string('singleplayer_available', 'crossduel');
+            $statuscontext['singleplayertext'] = get_string(
+                empty($crossduel->allowreplay) ? 'singleplayer_available' : 'scopepending',
+                'crossduel'
+            );
         } else if ($currentmultiplayergame->status === 'invited' && (int)$currentmultiplayergame->playerb === (int)$USER->id) {
             $statuscontext['hasinvitedreceived'] = true;
+            $statuscontext['openplayers'] = true;
             $statuscontext['gameid'] = (int)$currentmultiplayergame->id;
-            $statuscontext['invitedtext'] = get_string('invited_you', 'crossduel', s($opponentname));
+            $statuscontext['invitedtext'] = get_string('invited_you', 'crossduel', $opponentname);
             $statuscontext['acceptnotice'] = get_string('accept_notice', 'crossduel');
-            $statuscontext['singleplayeruntilaccept'] = get_string('singleplayer_available_until_accept', 'crossduel');
+            $statuscontext['singleplayeruntilaccept'] = get_string(
+                empty($crossduel->allowreplay) ? 'singleplayer_available_until_accept' : 'scopepending',
+                'crossduel'
+            );
         } else if ($currentmultiplayergame->status === 'active') {
-            $turnuser = core_user::get_user((int)$currentmultiplayergame->currentturn, '*', IGNORE_MISSING);
+            $turnuser = core_user::get_user((int)$currentmultiplayergame->currentturn, $namefields, IGNORE_MISSING);
             $turnname = $turnuser ? fullname($turnuser) : get_string('unknownlearner', 'crossduel');
 
             $statuscontext['hasactive'] = true;
             $statuscontext['activetext'] = get_string('already_active', 'crossduel');
-            $statuscontext['opponenttext'] = get_string('opponent', 'crossduel', s($opponentname));
-            $statuscontext['roletext'] = get_string('yourrole', 'crossduel', s($rolelabel));
-            $statuscontext['turntext'] = get_string('currentturn', 'crossduel', s($turnname));
+            $statuscontext['opponenttext'] = get_string('opponent', 'crossduel', $opponentname);
+            $statuscontext['roletext'] = get_string('yourrole', 'crossduel', $rolelabel);
+            $statuscontext['turntext'] = get_string('currentturn', 'crossduel', $turnname);
             $statuscontext['lockedtext'] = get_string('singleplayer_locked', 'crossduel');
             $statuscontext['refreshtext'] = get_string('refresh_notice', 'crossduel');
         } else if ($currentmultiplayergame->status === 'completed') {
             $statuscontext['hascompleted'] = true;
             $statuscontext['completedtitle'] = get_string('completed_title', 'crossduel');
-            $statuscontext['opponenttext'] = get_string('opponent', 'crossduel', s($opponentname));
-            $statuscontext['roletext'] = get_string('yourrole', 'crossduel', s($rolelabel));
+            $statuscontext['opponenttext'] = get_string('opponent', 'crossduel', $opponentname);
+            $statuscontext['roletext'] = get_string('yourrole', 'crossduel', $rolelabel);
             $statuscontext['finalstatustext'] = get_string('finalsharedstatus_completed', 'crossduel');
             $statuscontext['completedcredit'] = get_string('completed_credit', 'crossduel');
             $statuscontext['completedboard'] = get_string('completed_board', 'crossduel');
@@ -612,22 +708,26 @@ $completion = new completion_info($course);
     } else {
         $statuscontext['hasincominginvites'] = !empty($incominginvites);
         $statuscontext['incominginvites'] = [];
-        $statuscontext['availabletext'] = get_string('available_learners', 'crossduel');
+        $statuscontext['availabletext'] = get_string($scope ? 'scopewide' : 'available_learners', 'crossduel');
+        if ($scope === 1) {
+            $statuscontext['availabletext'] .= ' ' . get_string('scopesectionlist', 'crossduel');
+        }
         $statuscontext['nolearnerstext'] = get_string('no_learners', 'crossduel');
         $statuscontext['haspartners'] = !empty($availablepartners);
         $statuscontext['nopartners'] = empty($availablepartners);
         $statuscontext['availablepartners'] = [];
 
         if (!empty($incominginvites)) {
+            $statuscontext['openplayers'] = true;
             $statuscontext['inviteswaiting'] = get_string('invites_waiting', 'crossduel');
 
             foreach ($incominginvites as $invite) {
-                $inviter = core_user::get_user((int)$invite->playera, '*', IGNORE_MISSING);
+                $inviter = core_user::get_user((int)$invite->playera, $namefields, IGNORE_MISSING);
                 $invitername = $inviter ? fullname($inviter) : get_string('anotherlearner', 'crossduel');
 
                 $statuscontext['incominginvites'][] = [
                 'gameid' => (int)$invite->id,
-                'prompt' => get_string('invite_prompt', 'crossduel', s($invitername)),
+                'prompt' => get_string('invite_prompt', 'crossduel', $invitername),
                 'starttext' => get_string('invite_start', 'crossduel'),
                 'sesskey' => sesskey(),
                 'actionurl' => $PAGE->url->out(false),
@@ -640,7 +740,7 @@ $completion = new completion_info($course);
         foreach ($availablepartners as $partner) {
             $statuscontext['availablepartners'][] = [
             'userid' => (int)$partner->id,
-            'fullname' => s(fullname($partner)),
+            'fullname' => fullname($partner),
             'lastactive' => s($partner->crossduel_lastactive),
             'sesskey' => sesskey(),
             'actionurl' => $PAGE->url->out(false),
@@ -651,6 +751,46 @@ $completion = new completion_info($course);
 
     echo $renderer->render_from_template('mod_crossduel/multiplayer_status_panel', $statuscontext);
 
+    if (!empty($layoutrows)) {
+        $rules = answer_feedback::rules($crossduel, count($layoutrows));
+        $rule = empty($crossduel->useaverage) ? 'replayhighrule' : 'replayavgrule';
+        $rules .= ' ' . get_string(empty($crossduel->allowreplay) ? 'replaysingle' : $rule, 'crossduel');
+        echo html_writer::div(s($rules), 'alert alert-info');
+        if (($currentmultiplayergame->status ?? '') === 'active' && (float)$crossduel->wordpenalty > 0) {
+            $estimate = clone $currentmultiplayergame;
+            \mod_crossduel\local\scoring::finish($crossduel, $estimate, count($layoutrows));
+            $limit = (int)$estimate->playera === (int)$USER->id ? $estimate->playerascore : $estimate->playerbscore;
+            $notice = get_string('pairlimit', 'crossduel', format_float($limit, 2));
+            echo html_writer::div($notice, 'alert alert-info', ['role' => 'status']);
+        }
+        if ($allwordssolved && $crossduel->grade > 0) {
+            if (empty($crossduel->allowreplay)) {
+                $earned = crossduel_get_user_grade_record($crossduel, (int)$USER->id)->rawgrade;
+            } else if (($currentmultiplayergame->status ?? '') === 'completed') {
+                $field = (int)$currentmultiplayergame->playera === (int)$USER->id ? 'playerascore' : 'playerbscore';
+                $earned = $currentmultiplayergame->$field;
+            } else {
+                $earned = $attempt->solomark;
+            }
+            $marks = ['earned' => format_float($earned, 2), 'maximum' => format_float($crossduel->grade, 2)];
+            echo html_writer::div(get_string('boardaward', 'crossduel', $marks), 'alert alert-success');
+        }
+    }
+    if (!empty($crossduel->allowreplay) && $attempt) {
+        $summary = replay_grades::summary($crossduel, (int)$USER->id);
+        if ($summary !== '') {
+            echo html_writer::div(s($summary), 'alert alert-info', ['role' => 'status']);
+        }
+        if ($allwordssolved && ($currentmultiplayergame ?? $attempt)->status === 'completed') {
+            $again = new moodle_url('/mod/crossduel/view.php', [
+                'id' => $cm->id,
+                'replayattempt' => $attempt->id,
+                'replaygame' => $currentmultiplayergame->id ?? 0,
+            ]);
+            echo html_writer::div(get_string('replayhint', 'crossduel'));
+            echo $OUTPUT->single_button($again, get_string('replayagain', 'crossduel'), 'post');
+        }
+    }
     echo html_writer::start_div('crossduel-layout');
     /*
     * -------------------------------------------------------------
@@ -674,19 +814,11 @@ $completion = new completion_info($course);
     echo $renderer->render_from_template('mod_crossduel/puzzle_board', $boardcontext);
 
     $hassingleplayerpanel = !$allwordssolved
+        && (empty($crossduel->allowreplay) || !$currentmultiplayergame)
         && !($currentmultiplayergame && in_array($currentmultiplayergame->status, ['active', 'completed']));
-    $singleplayeroptions = [];
-
-    foreach ($clueselectoptions as $option) {
-        $singleplayeroptions[] = [
-        'wordid' => (int)$option['wordid'],
-        'label' => $option['solved'] ? '✓ ' . $option['label'] : $option['label'],
-        'selected' => !$option['solved'] && (int)$option['wordid'] === (int)$firstunsolvedwordid,
-        'disabled' => !empty($option['solved']),
-        ];
-    }
-
+    $formtoken = answer_feedback::issue($crossduel);
     $singleplayercontext = [
+    'attemptref' => $attempt->id ?? 0,
     'hassingleplayerpanel' => $hassingleplayerpanel,
     'solvedcount' => count($solvedwordids),
     'totalcount' => count($layoutrows),
@@ -696,29 +828,11 @@ $completion = new completion_info($course);
     ]),
     'sesskey' => sesskey(),
     'actionurl' => $PAGE->url->out(false),
+    'formtoken' => $formtoken,
     'clueselectoptions' => $singleplayeroptions,
     ];
 
     echo $renderer->render_from_template('mod_crossduel/singleplayer_answer_panel', $singleplayercontext);
-
-    $multiplayeroptions = [];
-    $selecteddone = false;
-
-    foreach ($multiplayerclueselectoptions as $option) {
-        $selected = false;
-
-        if (empty($option['solved']) && !$selecteddone) {
-            $selected = true;
-            $selecteddone = true;
-        }
-
-        $multiplayeroptions[] = [
-        'wordid' => (int)$option['wordid'],
-        'label' => $option['solved'] ? '✓ ' . $option['label'] : $option['label'],
-        'selected' => $selected,
-        'disabled' => !empty($option['solved']),
-        ];
-    }
 
     $hasactivemultiplayerpanel = $currentmultiplayergame && $currentmultiplayergame->status === 'active' && !$allwordssolved;
     $hascompletedmultiplayerpanel = $currentmultiplayergame && $currentmultiplayergame->status === 'completed';
@@ -731,16 +845,18 @@ $completion = new completion_info($course);
     }
 
     $multiplayercontext = [
+    'gameid' => (int)($currentmultiplayergame->id ?? 0),
     'hasactivepanel' => $hasactivemultiplayerpanel,
     'hascompletedpanel' => $hascompletedmultiplayerpanel,
     'rolelabel' => $multiplayerrolelabel,
     'turnmessage' => $ismyturn ? get_string('mp_turn_yes', 'crossduel') : get_string('mp_turn_no', 'crossduel'),
-    'multiplayerallsolved' => $multiplayerallsolved,
-    'hasnooptions' => !$multiplayerallsolved && empty($multiplayeroptions),
-    'isnotmyturn' => !$multiplayerallsolved && !empty($multiplayeroptions) && !$ismyturn,
-    'showform' => !$multiplayerallsolved && !empty($multiplayeroptions) && $ismyturn,
+    'multiplayerallsolved' => $allwordssolved,
+    'hasnooptions' => !$allwordssolved && empty($multiplayeroptions),
+    'isnotmyturn' => !$allwordssolved && !empty($multiplayeroptions) && !$ismyturn,
+    'showform' => !$allwordssolved && !empty($multiplayeroptions) && $ismyturn,
     'sesskey' => sesskey(),
     'actionurl' => $PAGE->url->out(false),
+    'formtoken' => $formtoken,
     'clueselectoptions' => $multiplayeroptions,
     ];
 
@@ -757,10 +873,10 @@ $completion = new completion_info($course);
 
         $acrossclues[] = [
         'cluenumber' => (int)$clue['cluenumber'],
-        'clue' => s($clue['clue']),
+        'clue' => \mod_crossduel\local\clue_display::plain($clue['clue'], $context),
         'tickhtml' => $issolved ? html_writer::tag('span', '✓', ['class' => 'crossduel-tick']) : '',
         'meta' => get_string('answerlengthstatus', 'crossduel', [
-            'length' => (int)$clue['length'],
+            'length' => answer_manager::enumeration($clue['word']),
             'status' => $status,
         ]),
         ];
@@ -773,10 +889,10 @@ $completion = new completion_info($course);
 
         $downclues[] = [
         'cluenumber' => (int)$clue['cluenumber'],
-        'clue' => s($clue['clue']),
+        'clue' => \mod_crossduel\local\clue_display::plain($clue['clue'], $context),
         'tickhtml' => $issolved ? html_writer::tag('span', '✓', ['class' => 'crossduel-tick']) : '',
         'meta' => get_string('answerlengthstatus', 'crossduel', [
-            'length' => (int)$clue['length'],
+            'length' => answer_manager::enumeration($clue['word']),
             'status' => $status,
         ]),
         ];
@@ -789,6 +905,9 @@ $completion = new completion_info($course);
     'down' => $downclues,
     ];
 
+    if (preg_match('/[\s\p{Pd}]/u', implode('', array_column($layoutrows, 'rawword')))) {
+        echo html_writer::tag('p', get_string('wordformat', 'crossduel'));
+    }
     echo $renderer->render_from_template('mod_crossduel/clues_panel', $cluescontext);
 
     $completioncardscontext = [
@@ -813,9 +932,8 @@ $completion = new completion_info($course);
     'lastmovetime' => $currentmultiplayergame ? (int)$currentmultiplayergame->lastmovetime : 0,
     ];
 
-    $PAGE->requires->js_call_amd('mod_crossduel/poller', 'init', [
-    (int)$cm->id,
-    $initialpollstate,
-    ]);
+    if ($initialpollstate['status'] !== 'completed') {
+        $PAGE->requires->js_call_amd('mod_crossduel/poller', 'init', [(int)$cm->id, $initialpollstate]);
+    }
 
     echo $OUTPUT->footer();

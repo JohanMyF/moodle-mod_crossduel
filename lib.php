@@ -31,6 +31,12 @@
  */
 function crossduel_supports($feature) {
     switch ($feature) {
+        case FEATURE_GROUPS:
+            return true;
+
+        case FEATURE_GROUPINGS:
+            return true;
+
         case FEATURE_MOD_INTRO:
             return true;
 
@@ -135,12 +141,18 @@ function crossduel_refresh_word_rows(int $crossduelid, string $rawwordlist): voi
  * Creates a new Cross Duel activity instance.
  *
  * @param stdClass $data
- * @param mod_crossduel_mod_form $mform
- * @return int
+ * @param mod_crossduel_mod_form|null $mform Activity form, if supplied by Moodle.
+ * @return int|false Instance identifier or false on cancellation.
  */
 function crossduel_add_instance($data, $mform) {
     global $DB;
 
+    if ($mform instanceof mod_crossduel_mod_form && $mform->is_cancelled()) {
+        return false;
+    }
+
+    \mod_crossduel\local\invitation_policy::validate($data);
+    \mod_crossduel\local\scoring::settings($data);
     $data->intelligenthints = 1;
     $data->timecreated = time();
     $data->timemodified = time();
@@ -164,35 +176,39 @@ function crossduel_add_instance($data, $mform) {
  * live puzzle that already has attempts or multiplayer games attached to it.
  *
  * @param stdClass $data
- * @param mod_crossduel_mod_form $mform
+ * @param mod_crossduel_mod_form|null $mform Activity form, if supplied by Moodle.
  * @return bool
  */
 function crossduel_update_instance($data, $mform) {
     global $DB;
 
-    $data->id = $data->instance;
-
-    $hasgames = $DB->record_exists('crossduel_game', ['crossduelid' => $data->id]);
-    $hasattempts = $DB->record_exists('crossduel_attempt', ['crossduelid' => $data->id]);
-
-    if ($hasgames || $hasattempts) {
-        throw new moodle_exception(
-            'This Cross Duel activity already contains learner play data and can no longer be edited safely. ' .
-            'Please duplicate or create a new activity instead.'
-        );
+    if ($mform instanceof mod_crossduel_mod_form && $mform->is_cancelled()) {
+        return false;
     }
 
+    \mod_crossduel\local\invitation_policy::validate($data);
+    \mod_crossduel\local\scoring::settings($data);
+    $data->id = $data->instance;
+
+    $old = $DB->get_record('crossduel', ['id' => $data->id], '*', MUST_EXIST);
     $data->timemodified = time();
-
-    // Editing the activity invalidates any previously approved layout.
-    $data->layoutapproved = 0;
-
+    $wordlist = (string)($data->wordlist ?? $old->wordlist);
+    $changed = crossduel_parse_wordlist($wordlist) !== crossduel_parse_wordlist((string)$old->wordlist);
+    if (crossduel_has_history($data->id)) {
+        if ($changed || crossduel_rules_changed($old, $data)) {
+            throw new moodle_exception('ruleslocked', 'crossduel');
+        }
+    }
+    $data->intelligenthints = $old->intelligenthints;
+    $data->layoutapproved = $changed ? 0 : $old->layoutapproved;
+    $transaction = $DB->start_delegated_transaction();
     $result = $DB->update_record('crossduel', $data);
-
-    crossduel_refresh_word_rows((int)$data->id, (string)($data->wordlist ?? ''));
-    $DB->delete_records('crossduel_layoutslot', ['crossduelid' => $data->id]);
-
-    crossduel_grade_item_update($data);
+    if ($changed) {
+        crossduel_refresh_word_rows((int)$data->id, $wordlist);
+        $DB->delete_records('crossduel_layoutslot', ['crossduelid' => $data->id]);
+    }
+    crossduel_grade_item_update((object)((array)$data + (array)$old));
+    $transaction->allow_commit();
 
     return $result;
 }
@@ -212,25 +228,7 @@ function crossduel_delete_instance($id) {
         return false;
     }
 
-    $games = $DB->get_records('crossduel_game', ['crossduelid' => $crossduel->id]);
-
-    if ($games) {
-        $gameids = array_keys($games);
-        [$insql, $params] = $DB->get_in_or_equal($gameids);
-
-        $DB->delete_records_select('crossduel_move', "gameid $insql", $params);
-    }
-
-    $attempts = $DB->get_records('crossduel_attempt', ['crossduelid' => $crossduel->id]);
-    if ($attempts) {
-        $attemptids = array_keys($attempts);
-        [$insql, $params] = $DB->get_in_or_equal($attemptids);
-
-        $DB->delete_records_select('crossduel_attempt_word', "attemptid $insql", $params);
-    }
-
-    $DB->delete_records('crossduel_attempt', ['crossduelid' => $crossduel->id]);
-    $DB->delete_records('crossduel_game', ['crossduelid' => $crossduel->id]);
+    crossduel_clear_progress((int)$crossduel->id);
     $DB->delete_records('crossduel_layoutslot', ['crossduelid' => $crossduel->id]);
     $DB->delete_records('crossduel_word', ['crossduelid' => $crossduel->id]);
     $DB->delete_records('crossduel', ['id' => $crossduel->id]);
@@ -271,6 +269,7 @@ function crossduel_count_user_solved_words(int $crossduelid, int $userid): int {
           JOIN {crossduel_attempt} a
             ON a.id = aw.attemptid
          WHERE a.crossduelid = :crossduelid
+           AND a.historyslot = 0
            AND a.userid = :userid
            AND aw.issolved = 1
     ";
@@ -320,6 +319,13 @@ function crossduel_get_user_grade_record(stdClass $crossduel, int $userid): ?std
 
     global $DB;
 
+    if (!empty($crossduel->allowreplay)) {
+        return \mod_crossduel\local\replay_grades::record($crossduel, $userid);
+    }
+    if ((float)($crossduel->wordpenalty ?? 0) > 0) {
+        $marks = \mod_crossduel\local\scoring::marks($crossduel, $userid);
+        return crossduel_make_grade($userid, 100 * ($marks[$userid] ?? 0) / $maxgrade, $maxgrade);
+    }
     $completed = $DB->record_exists_select(
         'crossduel_game',
         'crossduelid = ? AND status = ? AND (playera = ? OR playerb = ?)',
@@ -386,6 +392,16 @@ function crossduel_grade_item_update($crossduel, $grades = null) {
     $item['gradetype'] = GRADE_TYPE_VALUE;
     $item['grademax'] = isset($crossduel->grade) ? (float)$crossduel->grade : 100.0;
     $item['grademin'] = 0;
+    if (isset($crossduel->cmidnumber)) {
+        $item['idnumber'] = $crossduel->cmidnumber;
+    }
+    if (isset($crossduel->gradepass) && is_numeric($crossduel->gradepass)) {
+        $item['gradepass'] = (float)$crossduel->gradepass;
+    }
+    if ($grades === 'reset') {
+        $item['reset'] = true;
+        $grades = null;
+    }
 
     return grade_update(
         'mod/crossduel',
@@ -431,8 +447,6 @@ function crossduel_grade_item_delete($crossduel) {
  * @return void
  */
 function crossduel_update_grades($crossduel, $userid = 0) {
-    global $DB;
-
     if (!empty($userid)) {
         crossduel_update_user_grade($crossduel, (int)$userid);
         return;
@@ -443,6 +457,31 @@ function crossduel_update_grades($crossduel, $userid = 0) {
         crossduel_grade_item_update($crossduel);
         return;
     }
+
+    if (!empty($crossduel->allowreplay)) {
+        \mod_crossduel\local\replay_grades::rebuild($crossduel);
+        return;
+    }
+    if ((float)($crossduel->wordpenalty ?? 0) > 0) {
+        $grades = [];
+        foreach (\mod_crossduel\local\scoring::marks($crossduel) as $id => $mark) {
+            $grades[$id] = crossduel_make_grade((int)$id, 100 * $mark / $maxgrade, $maxgrade);
+        }
+        crossduel_grade_item_update($crossduel, $grades ?: null);
+        return;
+    }
+
+    crossduel_rebuild_unpenalised($crossduel, $maxgrade);
+}
+
+/**
+ * Rebuild grades using the original full-credit rules for unpenalised activities.
+ *
+ * @param stdClass $crossduel Activity.
+ * @param float $maxgrade Maximum mark.
+ */
+function crossduel_rebuild_unpenalised(stdClass $crossduel, float $maxgrade): void {
+    global $DB;
 
     // Group solo answers once, including attempts with no correct answers.
     $sql = "SELECT a.userid, COUNT(aw.id) AS solved
@@ -472,4 +511,101 @@ function crossduel_update_grades($crossduel, $userid = 0) {
     }
 
     crossduel_grade_item_update($crossduel, $grades ?: null);
+}
+
+/**
+ * Remove learner state from one activity without changing its puzzle.
+ *
+ * @param int $id Activity instance.
+ */
+function crossduel_clear_progress(int $id): void {
+    global $DB;
+
+    $DB->delete_records_select(
+        'crossduel_move',
+        'gameid IN (SELECT id FROM {crossduel_game} WHERE crossduelid = ?)',
+        [$id]
+    );
+    $DB->delete_records_select(
+        'crossduel_attempt_word',
+        'attemptid IN (SELECT id FROM {crossduel_attempt} WHERE crossduelid = ?)',
+        [$id]
+    );
+    foreach (['crossduel_game', 'crossduel_attempt', 'crossduel_presence'] as $table) {
+        $DB->delete_records($table, ['crossduelid' => $id]);
+    }
+}
+
+/**
+ * Offer a separate course reset option for learner progress.
+ *
+ * @param MoodleQuickForm $mform Course reset form.
+ */
+function crossduel_reset_course_form_definition(&$mform): void {
+    $mform->addElement('header', 'crossduelheader', get_string('modulenameplural', 'crossduel'));
+    $mform->addElement('advcheckbox', 'reset_crossduel_progress', get_string('resetprogress', 'crossduel'));
+}
+
+/**
+ * Require an explicit choice before removing learner progress.
+ *
+ * @return array
+ */
+function crossduel_reset_course_form_defaults(): array {
+    return ['reset_crossduel_progress' => 0];
+}
+
+/**
+ * Clear attempts and associated grades in the selected course.
+ *
+ * @param stdClass $data Course reset options.
+ * @return array
+ */
+function crossduel_reset_userdata($data): array {
+    global $DB;
+
+    if (empty($data->reset_crossduel_progress)) {
+        return [];
+    }
+    $transaction = $DB->start_delegated_transaction();
+    foreach ($DB->get_records('crossduel', ['course' => $data->courseid]) as $activity) {
+        crossduel_clear_progress((int)$activity->id);
+        if (empty($data->reset_gradebook_grades) && crossduel_grade_item_update($activity, 'reset') !== GRADE_UPDATE_OK) {
+            throw new moodle_exception('resetfailed', 'crossduel');
+        }
+    }
+    $transaction->allow_commit();
+    return [[
+        'component' => get_string('modulenameplural', 'crossduel'),
+        'item' => get_string('resetprogress', 'crossduel'),
+        'error' => false,
+    ]];
+}
+
+/**
+ * Check for existing learner state before replacing puzzle data.
+ *
+ * @param int $id Activity instance.
+ * @return bool
+ */
+function crossduel_has_history(int $id): bool {
+    global $DB;
+    $key = ['crossduelid' => $id];
+    return $DB->record_exists('crossduel_game', $key) || $DB->record_exists('crossduel_attempt', $key);
+}
+
+/**
+ * Compare settings that affect play or marks.
+ *
+ * @param stdClass $old Stored activity.
+ * @param stdClass $data Form changes.
+ * @return bool
+ */
+function crossduel_rules_changed(stdClass $old, stdClass $data): bool {
+    foreach (['grade', 'allowreplay', 'useaverage', 'wordpenalty', 'sharedpenalty', 'revealpercent', 'passpercentage'] as $field) {
+        if (isset($data->$field) && (float)$data->$field !== (float)$old->$field) {
+            return true;
+        }
+    }
+    return false;
 }

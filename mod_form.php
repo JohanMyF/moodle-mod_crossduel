@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->dirroot . '/course/moodleform_mod.php');
+require_once(__DIR__ . '/lib.php');
 
 /**
  * Activity settings form for Cross Duel.
@@ -97,6 +98,29 @@ class mod_crossduel_mod_form extends moodleform_mod {
             get_string('revealpercenthelptext', 'crossduel')
         );
 
+        $this->add_invitation_fields();
+        $this->add_replay_fields();
+        $this->add_scoring_fields();
+
+        $this->standard_grading_coursemodule_elements();
+        $this->standard_coursemodule_elements();
+        if (!empty($this->current->instance) && crossduel_has_history((int)$this->current->instance)) {
+            $locked = ['wordlist', 'wordpenalty', 'sharedpenalty', 'revealpercent', 'passpercentage', 'grade'];
+            foreach (array_merge($locked, ['allowreplay', 'useaverage']) as $field) {
+                if ($mform->elementExists($field)) {
+                    $mform->freeze($field);
+                }
+            }
+            $mform->addElement('static', 'lockednotice', '', get_string('ruleslocked', 'crossduel'));
+        }
+        $this->add_action_buttons();
+    }
+
+    /**
+     * Configure who may be invited and when solo progress prevents pairing.
+     */
+    private function add_invitation_fields(): void {
+        $mform = $this->_form;
         $mform->addElement(
             'text',
             'passpercentage',
@@ -113,9 +137,46 @@ class mod_crossduel_mod_form extends moodleform_mod {
             get_string('passpercentagehelptext', 'crossduel')
         );
 
-        $this->standard_grading_coursemodule_elements();
-        $this->standard_coursemodule_elements();
-        $this->add_action_buttons();
+        $mform->addElement('select', 'invitescope', get_string('invitescope', 'crossduel'), [
+            0 => get_string('scopeactivity', 'crossduel'),
+            1 => get_string('scopesection', 'crossduel'),
+            2 => get_string('scopecourse', 'crossduel'),
+        ]);
+        $mform->setDefault('invitescope', 0);
+        $mform->addElement('static', 'scopehelp', '', get_string('scopehelp', 'crossduel'));
+    }
+
+    /**
+     * Keep a single attempt by default and offer two methods for repeat play.
+     */
+    private function add_replay_fields(): void {
+        $mform = $this->_form;
+        $mform->addElement('advcheckbox', 'allowreplay', get_string('allowreplay', 'crossduel'));
+        $mform->setDefault('allowreplay', 0);
+        $mform->addElement('select', 'useaverage', get_string('replaymethod', 'crossduel'), [
+            0 => get_string('replayhighest', 'crossduel'),
+            1 => get_string('replayaverage', 'crossduel'),
+        ]);
+        $mform->setDefault('useaverage', 0);
+        $mform->hideIf('useaverage', 'allowreplay', 'notchecked');
+        $mform->addElement('static', 'replayhelp', '', get_string('replayhelp', 'crossduel'));
+    }
+
+    /**
+     * Explain the per-word penalty and identify whose marks it affects.
+     */
+    private function add_scoring_fields(): void {
+        $mform = $this->_form;
+        $mform->addElement('text', 'wordpenalty', get_string('wordpenalty', 'crossduel'), ['size' => 8]);
+        $mform->setType('wordpenalty', PARAM_RAW_TRIMMED);
+        $mform->setDefault('wordpenalty', '0');
+        $mform->addElement('static', 'penaltyexample', '', get_string('penaltyexample', 'crossduel'));
+        $mform->addElement('select', 'sharedpenalty', get_string('sharedpenalty', 'crossduel'), [
+            0 => get_string('penaltyindividual', 'crossduel'),
+            1 => get_string('penaltyboth', 'crossduel'),
+        ]);
+        $mform->setDefault('sharedpenalty', 0);
+        $mform->addElement('static', 'penaltyhelp', '', get_string('penaltyhelp', 'crossduel'));
     }
 
     /**
@@ -128,52 +189,51 @@ class mod_crossduel_mod_form extends moodleform_mod {
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
 
+        if (!empty($this->current->instance) && crossduel_has_history((int)$this->current->instance)) {
+            return $errors;
+        }
         $rawtext = trim((string)($data['wordlist'] ?? ''));
 
-        if ($rawtext === '') {
-            $errors['wordlist'] = get_string('nowords', 'crossduel');
-        } else {
-            $lines = preg_split('/\r\n|\r|\n/', $rawtext);
-            $validcount = 0;
-
-            foreach ($lines as $line) {
-                $line = trim($line);
-                if ($line === '') {
-                    continue;
-                }
-
-                if (substr_count($line, '|') !== 1) {
-                    $errors['wordlist'] = get_string('invalidwordformat', 'crossduel');
-                    break;
-                }
-
-                [$word, $clue] = array_map('trim', explode('|', $line, 2));
-
-                if ($word === '' || $clue === '') {
-                    $errors['wordlist'] = get_string('invalidwordformat', 'crossduel');
-                    break;
-                }
-
-                $validcount++;
-            }
-
-            if (!isset($errors['wordlist'])) {
-                if ($validcount === 0) {
-                    $errors['wordlist'] = get_string('nowords', 'crossduel');
-                } else if ($validcount > 50) {
-                    $errors['wordlist'] = get_string('toomanywords', 'crossduel');
-                }
-            }
+        $problem = $this->check_words($rawtext);
+        if ($problem !== '') {
+            $errors['wordlist'] = get_string($problem, 'crossduel');
         }
 
-        if (!is_numeric($data['revealpercent']) || $data['revealpercent'] < 5 || $data['revealpercent'] > 50) {
-            $errors['revealpercent'] = get_string('revealpercentvalidation', 'crossduel');
+        if (!\mod_crossduel\local\scoring::valid($data['wordpenalty'] ?? '0')) {
+            $errors['wordpenalty'] = get_string('penaltyinvalid', 'crossduel');
         }
-
-        if (!is_numeric($data['passpercentage']) || $data['passpercentage'] < 0 || $data['passpercentage'] > 100) {
-            $errors['passpercentage'] = get_string('passpercentagevalidation', 'crossduel');
+        $ranges = ['revealpercent' => [0, 50], 'passpercentage' => [0, 100]];
+        foreach ($ranges as $field => [$min, $max]) {
+            $value = $data[$field] ?? null;
+            if (!is_numeric($value) || $value < $min || $value > $max) {
+                $errors[$field] = get_string($field . 'validation', 'crossduel');
+            }
         }
 
         return $errors;
+    }
+
+    /**
+     * Check the number and structure of word and clue pairs.
+     *
+     * @param string $text Submitted word list.
+     * @return string Language key or an empty string.
+     */
+    private function check_words(string $text): string {
+        $lines = preg_split('/\R/u', $text, -1, PREG_SPLIT_NO_EMPTY);
+        $count = 0;
+        foreach ($lines as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            if (!preg_match('/^\s*[^|\s][^|]*\|\s*[^|\s][^|]*$/u', $line)) {
+                return 'invalidwordformat';
+            }
+            $count++;
+        }
+        if (!$count) {
+            return 'nowords';
+        }
+        return $count > 50 ? 'toomanywords' : '';
     }
 }

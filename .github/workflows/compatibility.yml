@@ -1,12 +1,19 @@
-name: CrossDuel compatibility (30 environments)
+name: CrossDuel compatibility (57 environments)
 
 on:
   push:
-    branches: [qa-0.3]
+    branches: ['qa-*']
     paths:
-      - 'version.php'
+      - '.github/workflows/compatibility.yml'
+      - 'CHANGES.md'
+      - 'db/**'
+      - 'backup/**'
+      - 'lib.php'
+      - 'locallib.php'
+      - 'mod_form.php'
+      - 'classes/**'
+      - 'ajax/**'
       - 'tests/**'
-      - .github/workflows/compatibility.yml
   workflow_dispatch:
 
 permissions:
@@ -21,21 +28,64 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        moodle: ['4.5', '5.1', '5.2', '5.3']
-        php: ['8.1', '8.2', '8.3', '8.4']
-        db: [mariadb, mysqli, pgsql]
-        exclude:
-          - {moodle: '4.5', php: '8.4'}
-          - {moodle: '5.1', php: '8.1'}
-          - {moodle: '5.2', php: '8.1'}
-          - {moodle: '5.2', php: '8.2'}
-          - {moodle: '5.3', php: '8.1'}
-          - {moodle: '5.3', php: '8.2'}
         include:
-          - {moodle: '4.5', branch: MOODLE_405_STABLE}
-          - {moodle: '5.1', branch: MOODLE_501_STABLE}
-          - {moodle: '5.2', branch: MOODLE_502_STABLE}
-          - {moodle: '5.3', branch: MOODLE_503_STABLE}
+          - {"moodle": "4.3", "php": "8.0", "db": "mariadb", "branch": "MOODLE_403_STABLE"}
+          - {"moodle": "4.3", "php": "8.0", "db": "mysqli", "branch": "MOODLE_403_STABLE"}
+          - {"moodle": "4.3", "php": "8.0", "db": "pgsql", "branch": "MOODLE_403_STABLE"}
+          - {"moodle": "4.3", "php": "8.1", "db": "mariadb", "branch": "MOODLE_403_STABLE"}
+          - {"moodle": "4.3", "php": "8.1", "db": "mysqli", "branch": "MOODLE_403_STABLE"}
+          - {"moodle": "4.3", "php": "8.1", "db": "pgsql", "branch": "MOODLE_403_STABLE"}
+          - {"moodle": "4.3", "php": "8.2", "db": "mariadb", "branch": "MOODLE_403_STABLE"}
+          - {"moodle": "4.3", "php": "8.2", "db": "mysqli", "branch": "MOODLE_403_STABLE"}
+          - {"moodle": "4.3", "php": "8.2", "db": "pgsql", "branch": "MOODLE_403_STABLE"}
+          - {"moodle": "4.4", "php": "8.1", "db": "mariadb", "branch": "MOODLE_404_STABLE"}
+          - {"moodle": "4.4", "php": "8.1", "db": "mysqli", "branch": "MOODLE_404_STABLE"}
+          - {"moodle": "4.4", "php": "8.1", "db": "pgsql", "branch": "MOODLE_404_STABLE"}
+          - {"moodle": "4.4", "php": "8.2", "db": "mariadb", "branch": "MOODLE_404_STABLE"}
+          - {"moodle": "4.4", "php": "8.2", "db": "mysqli", "branch": "MOODLE_404_STABLE"}
+          - {"moodle": "4.4", "php": "8.2", "db": "pgsql", "branch": "MOODLE_404_STABLE"}
+          - {"moodle": "4.4", "php": "8.3", "db": "mariadb", "branch": "MOODLE_404_STABLE"}
+          - {"moodle": "4.4", "php": "8.3", "db": "mysqli", "branch": "MOODLE_404_STABLE"}
+          - {"moodle": "4.4", "php": "8.3", "db": "pgsql", "branch": "MOODLE_404_STABLE"}
+          - {"moodle": "4.5", "php": "8.1", "db": "mariadb", "branch": "MOODLE_405_STABLE"}
+          - {"moodle": "4.5", "php": "8.1", "db": "mysqli", "branch": "MOODLE_405_STABLE"}
+          - {"moodle": "4.5", "php": "8.1", "db": "pgsql", "branch": "MOODLE_405_STABLE"}
+          - {"moodle": "4.5", "php": "8.2", "db": "mariadb", "branch": "MOODLE_405_STABLE"}
+          - {"moodle": "4.5", "php": "8.2", "db": "mysqli", "branch": "MOODLE_405_STABLE"}
+          - {"moodle": "4.5", "php": "8.2", "db": "pgsql", "branch": "MOODLE_405_STABLE"}
+          - {"moodle": "4.5", "php": "8.3", "db": "mariadb", "branch": "MOODLE_405_STABLE"}
+          - {"moodle": "4.5", "php": "8.3", "db": "mysqli", "branch": "MOODLE_405_STABLE"}
+          - {"moodle": "4.5", "php": "8.3", "db": "pgsql", "branch": "MOODLE_405_STABLE"}
+          - {"moodle": "5.0", "php": "8.2", "db": "mariadb", "branch": "MOODLE_500_STABLE"}
+          - {"moodle": "5.0", "php": "8.2", "db": "mysqli", "branch": "MOODLE_500_STABLE"}
+          - {"moodle": "5.0", "php": "8.2", "db": "pgsql", "branch": "MOODLE_500_STABLE"}
+          - {"moodle": "5.0", "php": "8.3", "db": "mariadb", "branch": "MOODLE_500_STABLE"}
+          - {"moodle": "5.0", "php": "8.3", "db": "mysqli", "branch": "MOODLE_500_STABLE"}
+          - {"moodle": "5.0", "php": "8.3", "db": "pgsql", "branch": "MOODLE_500_STABLE"}
+          - {"moodle": "5.0", "php": "8.4", "db": "mariadb", "branch": "MOODLE_500_STABLE"}
+          - {"moodle": "5.0", "php": "8.4", "db": "mysqli", "branch": "MOODLE_500_STABLE"}
+          - {"moodle": "5.0", "php": "8.4", "db": "pgsql", "branch": "MOODLE_500_STABLE"}
+          - {"moodle": "5.1", "php": "8.2", "db": "mariadb", "branch": "MOODLE_501_STABLE"}
+          - {"moodle": "5.1", "php": "8.2", "db": "mysqli", "branch": "MOODLE_501_STABLE"}
+          - {"moodle": "5.1", "php": "8.2", "db": "pgsql", "branch": "MOODLE_501_STABLE"}
+          - {"moodle": "5.1", "php": "8.3", "db": "mariadb", "branch": "MOODLE_501_STABLE"}
+          - {"moodle": "5.1", "php": "8.3", "db": "mysqli", "branch": "MOODLE_501_STABLE"}
+          - {"moodle": "5.1", "php": "8.3", "db": "pgsql", "branch": "MOODLE_501_STABLE"}
+          - {"moodle": "5.1", "php": "8.4", "db": "mariadb", "branch": "MOODLE_501_STABLE"}
+          - {"moodle": "5.1", "php": "8.4", "db": "mysqli", "branch": "MOODLE_501_STABLE"}
+          - {"moodle": "5.1", "php": "8.4", "db": "pgsql", "branch": "MOODLE_501_STABLE"}
+          - {"moodle": "5.2", "php": "8.3", "db": "mariadb", "branch": "MOODLE_502_STABLE"}
+          - {"moodle": "5.2", "php": "8.3", "db": "mysqli", "branch": "MOODLE_502_STABLE"}
+          - {"moodle": "5.2", "php": "8.3", "db": "pgsql", "branch": "MOODLE_502_STABLE"}
+          - {"moodle": "5.2", "php": "8.4", "db": "mariadb", "branch": "MOODLE_502_STABLE"}
+          - {"moodle": "5.2", "php": "8.4", "db": "mysqli", "branch": "MOODLE_502_STABLE"}
+          - {"moodle": "5.2", "php": "8.4", "db": "pgsql", "branch": "MOODLE_502_STABLE"}
+          - {"moodle": "5.3", "php": "8.3", "db": "mariadb", "branch": "MOODLE_503_STABLE"}
+          - {"moodle": "5.3", "php": "8.3", "db": "mysqli", "branch": "MOODLE_503_STABLE"}
+          - {"moodle": "5.3", "php": "8.3", "db": "pgsql", "branch": "MOODLE_503_STABLE"}
+          - {"moodle": "5.3", "php": "8.4", "db": "mariadb", "branch": "MOODLE_503_STABLE"}
+          - {"moodle": "5.3", "php": "8.4", "db": "mysqli", "branch": "MOODLE_503_STABLE"}
+          - {"moodle": "5.3", "php": "8.4", "db": "pgsql", "branch": "MOODLE_503_STABLE"}
     services:
       mariadb:
         image: ${{ matrix.db == 'mariadb' && 'mariadb:11.4' || '' }}
@@ -92,7 +142,7 @@ jobs:
         run: |
           set -eo pipefail
           moodle-plugin-ci phpunit --fail-on-warning 2>&1 | tee "$RUNNER_TEMP/tests.log"
-      - name: Verify at least 47 tests and 338 assertions
+      - name: Verify at least 62 tests and 426 assertions
         shell: bash
         run: |
           python3 - <<'PY'
@@ -103,7 +153,7 @@ jobs:
           if not counts:
               raise SystemExit('No recognised PHPUnit totals. Inspect the test log.')
           tests, assertions = [int(x) for x in counts[-1] if x]
-          if tests < 47 or assertions < 338:
+          if tests < 62 or assertions < 426:
               raise SystemExit('Fewer tests or assertions than expected.')
           if re.search(r'OK, but there were issues|(?:Notices|Deprecations|Warnings|Skipped|Incomplete|Risky): [1-9]', log):
               raise SystemExit('Review PHPUnit diagnostics.')
@@ -125,10 +175,7 @@ jobs:
             });
             const rows = [['Moodle','PHP','MariaDB 11.4','MySQL 8.4','PostgreSQL 17']];
             let passed = 0;
-            for (const [m, versions] of Object.entries({
-              '4.5':['8.1','8.2','8.3'], '5.1':['8.2','8.3','8.4'],
-              '5.2':['8.3','8.4'], '5.3':['8.3','8.4']
-            })) {
+            for (const [m, versions] of Object.entries({"4.3": ["8.0", "8.1", "8.2"], "4.4": ["8.1", "8.2", "8.3"], "4.5": ["8.1", "8.2", "8.3"], "5.0": ["8.2", "8.3", "8.4"], "5.1": ["8.2", "8.3", "8.4"], "5.2": ["8.3", "8.4"], "5.3": ["8.3", "8.4"]})) {
               for (const p of versions) {
                 const row = [m,p];
                 for (const db of ['mariadb','mysqli','pgsql']) {
@@ -147,9 +194,9 @@ jobs:
             const fs = require('fs');
             const csv = [['Commit',...rows[0]], ...rows.slice(1).map(r => [context.sha,...r])];
             fs.writeFileSync('compatibility.csv',csv.map(r => r.map(v => '"'+v.replaceAll('"','""')+'"').join(',')).join('\n')+'\n');
-            await core.summary.addHeading('CrossDuel | '+passed+' of 30 passed')
+            await core.summary.addHeading('CrossDuel | '+passed+' of 57 passed')
               .addRaw('Plugin commit '+context.sha).addEOL().addTable(rows).write();
-            if (passed !== 30) core.setFailed('Review the compatibility report and job logs.');
+            if (passed !== 57) core.setFailed('Review the compatibility report and job logs.');
 
       - name: Save consolidated results
         if: ${{ !cancelled() }}

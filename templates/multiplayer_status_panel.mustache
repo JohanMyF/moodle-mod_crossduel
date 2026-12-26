@@ -31,6 +31,8 @@
 {{!
 
     Context variables:
+    * playersurl
+    * openplayers
     * title
     * hasgame
     * hasinvitedsent
@@ -51,7 +53,16 @@
     <div class="crossduel-panel-heading-row">
         <h3>{{title}}</h3>
     </div>
-    <details class="crossduel-details">
+    {{#hasnogame}}
+        <p>{{#str}} lobbyhelp, crossduel {{/str}}</p>
+        <a class="btn btn-secondary crossduel-refresh-players" href="{{playersurl}}">
+            {{#str}} refreshplayers, crossduel {{/str}}
+        </a>
+    {{/hasnogame}}
+    {{#hasinvitedreceived}}
+        <div class="alert alert-info" role="status"><strong>{{invitedtext}}</strong></div>
+    {{/hasinvitedreceived}}
+    <details class="crossduel-details"{{#openplayers}} open{{/openplayers}}>
         <summary class="crossduel-toggle-link">
             <span class="crossduel-show">{{#str}} showdetails, crossduel {{/str}}</span>
             <span class="crossduel-hide">{{#str}} hidedetails, crossduel {{/str}}</span>
@@ -61,10 +72,18 @@
             <p>{{invitationtext}}</p>
             <p class="crossduel-small-note">{{waitingtext}}</p>
             <p class="crossduel-small-note">{{singleplayertext}}</p>
+            <p>{{#str}}gamenumber, crossduel, {{gameid}}{{/str}}</p>
+            <form method="post" action="{{actionurl}}">
+                <input type="hidden" name="sesskey" value="{{sesskey}}">
+                <input type="hidden" name="gameid" value="{{gameid}}">
+                <input type="hidden" name="expectedstatus" value="invited">
+                <button class="btn btn-secondary" type="submit" name="releasegame" value="1">
+                    {{#str}}withdrawinvite, crossduel{{/str}}
+                </button>
+            </form>
         {{/hasinvitedsent}}
 
         {{#hasinvitedreceived}}
-            <p>{{invitedtext}}</p>
             <p class="crossduel-small-note">{{acceptnotice}}</p>
 
             <div class="crossduel-action-row">
@@ -93,6 +112,19 @@
             </ul>
             <p class="crossduel-small-note">{{lockedtext}}</p>
             <p class="crossduel-small-note">{{refreshtext}}</p>
+            <p>{{#str}}gamenumber, crossduel, {{gameid}}{{/str}}</p>
+            <form method="post" action="{{actionurl}}">
+                <input type="hidden" name="sesskey" value="{{sesskey}}">
+                <input type="hidden" name="gameid" value="{{gameid}}">
+                <input type="hidden" name="expectedstatus" value="active">
+                <label>
+                    <input type="checkbox" name="confirmend" value="1" required>
+                    {{#str}}confirmend, crossduel{{/str}}
+                </label>
+                <button class="btn btn-secondary" type="submit" name="releasegame" value="1">
+                    {{#str}}endgame, crossduel{{/str}}
+                </button>
+            </form>
         {{/hasactive}}
 
         {{#hascompleted}}

@@ -1,0 +1,49 @@
+
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+    @template mod_crossduel/release_game
+
+    Teacher controls for releasing a stalled game.
+
+    Example context (json):
+    {
+        "actionurl": "/mod/crossduel/manage.php?id=1",
+        "sesskey": "example",
+        "games": [{"gameid": 1, "playera": "Lee", "playerb": "Sam", "state": "active", "label": "Active", "updated": "Today"}]
+    }
+}}
+{{^games}}
+    <p>{{#str}}noopenpairs, crossduel{{/str}}</p>
+{{/games}}
+{{#games}}
+    <form method="post" action="{{actionurl}}" class="card p-3 mt-3">
+        <fieldset>
+            <legend>{{playera}} &amp; {{playerb}} · {{label}} (#{{gameid}})</legend>
+            <p>{{#str}}lastmodified, core{{/str}} — {{updated}}</p>
+            <input type="hidden" name="sesskey" value="{{sesskey}}">
+            <input type="hidden" name="gameid" value="{{gameid}}">
+            <input type="hidden" name="expectedstatus" value="{{state}}">
+            <label>
+                <input type="checkbox" name="confirmend" value="1" required>
+                {{#str}}confirmend, crossduel{{/str}}
+            </label>
+            <button type="submit" name="releasegame" value="1" class="btn btn-secondary">
+                {{#str}}endgame, crossduel{{/str}}
+            </button>
+        </fieldset>
+    </form>
+{{/games}}

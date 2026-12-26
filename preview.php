@@ -44,6 +44,8 @@ $PAGE->set_title(get_string('previewtitle', 'crossduel', format_string($crossdue
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_pagelayout('incourse');
 
+$locked = crossduel_has_history((int)$crossduel->id);
+
 $entries = crossduel_preview_parse_wordlist((string)$crossduel->wordlist);
 $layoutresult = crossduel_generate_draft_layout($entries);
 $matrix = crossduel_build_render_matrix($layoutresult);
@@ -56,10 +58,14 @@ $approvalsuccess = false;
  * Handle teacher approval
  * -------------------------------------------------------------
  */
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('approvelayout', '', PARAM_TEXT) !== '') {
+$testlayout = optional_param('testlayout', '', PARAM_TEXT) !== '';
+$approve = optional_param('approvelayout', '', PARAM_TEXT) !== '';
+if (data_submitted() && ($testlayout || $approve)) {
     require_sesskey();
 
-    if (empty($layoutresult['placed'])) {
+    if ($locked) {
+        $approvalmessage = get_string('ruleslocked', 'crossduel');
+    } else if (empty($layoutresult['placed'])) {
         $approvalmessage = get_string('nodraft', 'crossduel');
     } else {
         try {
@@ -81,6 +87,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && optional_param('approvelayout', '',
  * Simple preview styles
  * -------------------------------------------------------------
  */
+
+if ($approvalsuccess && $testlayout) {
+    $testurl = new moodle_url('/mod/crossduel/rehearsal.php', ['id' => $cm->id]);
+    redirect($testurl, $approvalmessage, null, \core\output\notification::NOTIFY_SUCCESS);
+}
+
+if ($approvalsuccess && has_capability('mod/crossduel:play', $context)) {
+    $lobbyurl = new moodle_url('/mod/crossduel/view.php', ['id' => $cm->id, 'showplayers' => 1]);
+    redirect($lobbyurl, $approvalmessage, null, \core\output\notification::NOTIFY_SUCCESS);
+}
 
 echo $OUTPUT->header();
 
@@ -156,14 +172,14 @@ if (empty($layoutresult['placed'])) {
 } else {
     $table = new html_table();
     $table->head = [
-        'Line',
-        'Word',
-        'Normalized',
-        'Direction',
-        'Start row',
-        'Start col',
-        'Length',
-        'Clue',
+        get_string('columnline', 'crossduel'),
+        get_string('columnword', 'crossduel'),
+        get_string('columnnormalized', 'crossduel'),
+        get_string('columndirection', 'crossduel'),
+        get_string('columnstartrow', 'crossduel'),
+        get_string('columnstartcol', 'crossduel'),
+        get_string('columnlength', 'crossduel'),
+        get_string('columnclue', 'crossduel'),
     ];
     $table->attributes['class'] = 'generaltable';
 
@@ -182,7 +198,7 @@ if (empty($layoutresult['placed'])) {
             $placed['startrow'],
             $placed['startcol'],
             $placed['length'],
-            s($placed['clue']),
+            s(\mod_crossduel\local\clue_display::plain($placed['clue'], $context)),
         ];
     }
 
@@ -203,12 +219,12 @@ if (empty($layoutresult['skipped'])) {
 } else {
     $table = new html_table();
     $table->head = [
-        'Line',
-        'Word',
-        'Normalized',
-        'Length',
-        'Clue',
-        'Status',
+        get_string('columnline', 'crossduel'),
+        get_string('columnword', 'crossduel'),
+        get_string('columnnormalized', 'crossduel'),
+        get_string('columnlength', 'crossduel'),
+        get_string('columnclue', 'crossduel'),
+        get_string('columnstatus', 'crossduel'),
     ];
     $table->attributes['class'] = 'generaltable';
 
@@ -220,7 +236,7 @@ if (empty($layoutresult['skipped'])) {
             s($skipped['word']),
             s($skipped['normalized']),
             $skipped['length'],
-            s($skipped['clue']),
+            s(\mod_crossduel\local\clue_display::plain($skipped['clue'], $context)),
             html_writer::tag('span', get_string('skipped', 'crossduel'), ['class' => 'crossduel-skipped-pill']),
         ];
     }
@@ -279,7 +295,12 @@ echo html_writer::start_div('crossduel-action-row');
 echo html_writer::link($editurl, get_string('editsettings', 'crossduel'), ['class' => 'btn btn-secondary']);
 echo html_writer::link($viewurl, get_string('backtoactivity', 'crossduel'), ['class' => 'btn btn-secondary']);
 
-if (!empty($layoutresult['placed'])) {
+if ($crossduel->layoutapproved) {
+    $retryurl = new moodle_url('/mod/crossduel/rehearsal.php', ['id' => $cm->id]);
+    echo html_writer::link($retryurl, get_string('testapproved', 'crossduel'), ['class' => 'btn btn-secondary']);
+}
+
+if (!$locked && !empty($layoutresult['placed'])) {
     echo html_writer::start_tag('form', [
         'method' => 'post',
         'action' => $PAGE->url->out(false),
@@ -294,9 +315,18 @@ if (!empty($layoutresult['placed'])) {
 
     echo html_writer::empty_tag('input', [
         'type' => 'submit',
-        'name' => 'approvelayout',
-        'value' => get_string('approve_layout', 'crossduel'),
+        'name' => 'testlayout',
+        'value' => get_string('approvetest', 'crossduel'),
         'class' => 'btn btn-primary',
+    ]);
+
+    echo html_writer::empty_tag('input', [
+        'type' => 'submit',
+        'name' => 'approvelayout',
+        'value' => has_capability('mod/crossduel:play', $context)
+            ? get_string('approveandplay', 'crossduel')
+            : get_string('approve_layout', 'crossduel'),
+        'class' => 'btn btn-secondary',
     ]);
 
     echo html_writer::end_tag('form');

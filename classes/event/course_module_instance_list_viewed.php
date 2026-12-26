@@ -15,10 +15,17 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Reserved CrossDuel endpoint for respond.
+ * Activity list viewed event for mod_crossduel.
  *
  * @package    mod_crossduel
- * @author     Johan Venter <johan@myfutureway.co.za>
- * @copyright  2026 Johan Venter
+ * @copyright  Johan Venter 2026 <johan@myfutureway.co.za>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+namespace mod_crossduel\event;
+
+/**
+ * Record visits to the course activity list.
+ */
+class course_module_instance_list_viewed extends \core\event\course_module_instance_list_viewed {
+}
