@@ -35,6 +35,45 @@ jobs:
           path: plugin
           persist-credentials: false
 
+      - name: Verify language references, request handling and retired files
+        working-directory: plugin
+        run: |
+          set -euo pipefail
+          mkdir -p ../evidence
+          python3 - <<'PY' 2>&1 | tee ../evidence/language-check.txt
+          from pathlib import Path
+          import re
+          lang = Path('lang/en/crossduel.php').read_text()
+          keys = re.findall(r"^\$string\['([^']+)'\]\s*=", lang, re.M)
+          if len(keys) != len(set(keys)):
+              raise SystemExit('Duplicate English language identifier')
+          required = set("""cachedef_formtokens privacy:metadata:core_message messageprovider:invitation
+          ongoinggame pendingoffer invalidwordformat nowords toomanywords revealpercentvalidation
+          passpercentagevalidation across down replaystarted replaydenied scopesent scopenoticefailed
+          scopewide available_learners ownloss bothloss mp_turn_yes mp_turn_no""".split())
+          for path in Path('.').rglob('*.php'):
+              source = path.read_text()
+              required.update(re.findall(r"""(?:get_string|lang_string|moodle_exception)\s*\(\s*['"]([^'"]+)['"]\s*,\s*['"](?:mod_)?crossduel['"]""", source))
+              for args in re.findall(r'new\s+\\?moodle_exception\s*\((.*?)\);', source, re.S):
+                  if not re.match(r"\s*'[\w:]+'\s*,\s*'(mod_)?crossduel'", args):
+                      raise SystemExit(f'Check exception language component in {path}: {args}')
+              if re.search(r'\$_?SESSION\b|\$_SERVER\s*\[.REQUEST_METHOD.', source):
+                  raise SystemExit(f'Direct session or request access in {path}')
+          for path in Path('templates').glob('*.mustache'):
+              required.update(re.findall(r'{{#str}}\s*([\w:]+)\s*,\s*(?:mod_)?crossduel\b', path.read_text()))
+          missing = required.difference(keys)
+          if missing:
+              raise SystemExit('Missing English keys: ' + ', '.join(sorted(missing)))
+          print(len(keys), 'English strings.', len(required), 'distinct required keys verified.')
+          for file in ['ajax/invite.php','ajax/poll.php','ajax/respond.php','ajax/submitmove.php',
+                       'templates/answer_panels.mustache','templates/hero_panel.mustache',
+                       'amd/src/ui.js','amd/build/ui.min.js','amd/build/ui.min.js.map']:
+              if Path(file).exists():
+                  raise SystemExit('Retired file still present: ' + file)
+          print('Retired files absent. Session and request checks passed.')
+          PY
+          cat ../evidence/language-check.txt >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set up PHP 8.3
         uses: shivammathur/setup-php@v2
         with:
@@ -309,7 +348,7 @@ jobs:
               print('### CrossDuel PHPUnit',file=f)
               print(len(cases),'cases reported.',len(expected - missing),'of',len(expected),'distinct method names executed.',file=f)
               print('Missing or skipped', sorted(missing), file=f)
-          if len(cases)<62 or missing or any(c.find('skipped') is not None for c in cases):
+          if len(expected)<85 or len(cases)<85 or missing or any(c.find('skipped') is not None for c in cases):
               raise SystemExit('Check missing or skipped tests: ' + str(sorted(missing)))
           PYTHON
 
